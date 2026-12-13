@@ -2,7 +2,7 @@
 
 Juego WebGL: el usuario arma un muñeco con chizitos y palitos (como en los cumpleaños infantiles) y después ese muñeco pelea contra otro. Todo en 3D, con luz realista, texturas procedurales y animación procedural que sale de la forma de cada muñeco.
 
-**Estado (2026-12-13):** fases 0 a 6 hechas (setup, look-dev, anatomía, constructor, animación procedural, pelea y pulido). **Pendiente: la textura del chizito todavía no convence al usuario** ("aún no está ahí"); se retoma después. Quedan detalles de pulido sueltos (ver la fase 6).
+**Estado (2026-12-13):** el MVP (fases 0 a 6: setup, look-dev, anatomía, constructor, animación procedural, pelea y pulido) está aprobado. Fase 7 hecha: interfaz nueva (barra a la izquierda, modos Diseño / Modo libre / Pelear), modo libre con golpes manejados por el jugador y uso en celulares. **Pendiente: la textura del chizito todavía no convence al usuario** ("aún no está ahí"); se retoma después. El usuario va a seguir pasando mejoras de UX; quedan detalles de pulido sueltos (ver las fases 6 y 7).
 
 ---
 
@@ -30,7 +30,7 @@ Juego WebGL: el usuario arma un muñeco con chizitos y palitos (como en los cump
 ## Lo que ya existe
 
 ```
-src/pages/lab/chizitos-builder/index.tsx   página full-screen (Canvas, loader, pestañas Piezas/Anatomía)
+src/pages/lab/chizitos-builder/index.tsx   página full-screen (Canvas, loader, barra de la izquierda, modos, HUDs)
 src/components/Chizitos/
   model/catalog.ts            tipos y medidas del catálogo (fuente de verdad); tipos renombrados o sacados
   model/design.ts             DollDesign (piezas con transform), designBuilder, reseed
@@ -50,18 +50,22 @@ src/components/Chizitos/
   pieces/                     <Chizito>, <Palito>, <Doll design>
   anatomy/                    capa de debug (AnatomyOverlay), escena y panel de la vista Anatomía
   builder/placement.ts        dónde va cada pieza, espejo, imanes, puntas libres, validación (sin React)
-  builder/history.ts          deshacer/rehacer y guardado en localStorage
-  builder/BuilderScene.tsx    mouse sobre el muñeco, fantasmas, borrar, prueba de caída
-  builder/BuilderToolbar.tsx  piezas (íconos SVG), girar, simetría, deshacer, muestras, probar
-  rig/buildRig.ts             segmentos rígidos (cuerpo, miembros, huesos) con pivotes; datos de las patas
+  builder/history.ts          deshacer/rehacer, renombrar (fuera del historial), nombres al azar, guardado en localStorage
+  builder/BuilderScene.tsx    mouse (o dedo) sobre el muñeco, fantasmas, borrar
+  builder/BuilderToolbar.tsx  Diseño en la barra: panel (nombre, pestañas Partes/Plantillas, herramientas) y riel de íconos
+  builder/templatePhotos.ts   fotos de las plantillas (builder/templates/*.webp), en el orden de PRESETS
+  rig/buildRig.ts             segmentos rígidos (cuerpo, miembros, huesos) con pivotes hundidos en el chizito; datos de las patas
   rig/motor.ts                DollMotor: marcha, saltos, arrastre y resortes por frame (sin React)
-  rig/fall.ts                 cómo cae un muñeco que no se para (constructor y sandbox)
-  rig/MotionSandbox.tsx       pestaña Mover: aplica la pose por refs; teclado y paseo automático
+  rig/fall.ts                 cómo cae un muñeco inestable; tiempos y rebote de la prueba
+  rig/DropTest.tsx            la prueba: cae al plato y, si es inestable, vuelca
+  rig/MotionSandbox.tsx       Modo libre: la prueba al entrar y después el Fighter manejado por el jugador
+  ui/                         barra de la izquierda (Sidebar, ModeSelector), botones, íconos, joystick táctil, media queries
   fight/colliders.ts          cadenas de cápsulas de las piezas, puntos más cercanos entre segmentos
   fight/physics.ts            cuerpos rígidos caseros (escombros, KO, fuera del plato) y migas
   fight/moves.ts              golpes desde los ataques: segmento, fases, duraciones, alcance, direcciones
   fight/fighter.ts            Fighter: diseño que se rompe, rig/motor, golpe en curso, vida por pieza
   fight/ai.ts                 IA por utilidad (FighterController)
+  fight/player.ts             PlayerController: teclado, joystick, golpe elegido y click; nombres de los golpes
   fight/rival.ts              rival con seed sobre plantillas, con presupuesto parecido
   fight/sim.ts                FightSim: golpes barridos, daño, reacciones, fin, cámara, piezas a dibujar
   fight/FightScene.tsx        escena: piezas por matriz, migas instanciadas, cámara que encuadra y tiembla
@@ -73,11 +77,12 @@ src/components/Chizitos/
 
 - El diseño admite piezas dañadas: `PalitoPart.span` (el pedazo que queda de un palito partido, en fracciones del largo; posición y orientación siguen siendo las del entero) y `ChizitoPart.bites` (mordidas en espacio local). `palitoAxis`, `analyze` y la geometría las respetan; el constructor nunca las usa.
 
-- Pestaña **Armar** (la principal): el constructor, con el panel de anatomía en vivo.
-- Pestaña **Mover**: el muñeco armado o una muestra, con WASD/flechas o paseando solo; "Pies" muestra los apoyos (verde), los pies en el aire (naranja) y su lugar ideal.
-- Pestaña **Pelear**: el muñeco armado (si se para) o una muestra contra un rival generado. Vida de los dos, avisos de cada golpe, resultado con "Revancha" y "Otro rival". `?rival=123` en la URL repite un rival. En desarrollo, `window.__fight` es la simulación (y `sim.followCamera = false` suelta la cámara).
-- Pestaña **Piezas**: el catálogo y el muñeco de referencia. Botones "Otra tanda" (nuevas seeds) y "Nombres".
-- Pestaña **Anatomía**: elegir uno de los 5 presets, ver el esqueleto deducido (miembros por color, codo/rodilla, huesos, torso, cabeza, centro de masa, apoyos) y el panel con locomoción, equilibrio, stats y ataques.
+Los modos se eligen arriba de la barra de la izquierda (ver la fase 7):
+- **Diseño** (el principal): el constructor. Nombre editable, pestañas Partes (por defecto) y Plantillas (fotos), herramientas en íconos, estadísticas a pedido.
+- **Modo libre**: al entrar, la prueba (cae al plato). Si es estable, se maneja con WASD/flechas (o joystick), 1 a n eligen el golpe y el click lo tira. En desarrollo, "Paseo solo" y "Pies" (apoyos en verde, pies en el aire en naranja y su lugar ideal).
+- **Pelear**: tu muñeco (solo si es estable) contra un rival generado. Vida de los dos, avisos de cada golpe, resultado con "Revancha" y "Otro rival". `?rival=123` en la URL repite un rival. En desarrollo, `window.__fight` es la simulación (y `sim.followCamera = false` suelta la cámara).
+- **Piezas** (solo en desarrollo): el catálogo y el muñeco de referencia. Botones "Otra tanda" (nuevas seeds) y "Nombres".
+- **Anatomía** (solo en desarrollo): tu muñeco (por defecto) o uno de los 5 presets, con el esqueleto deducido (miembros por color, codo/rodilla, huesos, torso, cabeza, centro de masa, apoyos) y el panel con locomoción, equilibrio, stats y ataques.
 - Se agregó `postprocessing` como dependencia directa (misma versión que ya estaba) para `ToneMappingMode.NEUTRAL`.
 - Card en el lab: "en construcción".
 
@@ -97,7 +102,7 @@ src/components/Chizitos/
 
 | Preset | Resultado |
 |---|---|
-| De la foto | camina, equilibrio dinámico; 2 piernas, 2 brazos, cuello → cabeza |
+| Persona (antes "De la foto") | camina, equilibrio dinámico; 2 piernas, 2 brazos, cuello → cabeza |
 | Cuadrúpedo | camina, estable; 4 piernas, cola, cuello → cabeza |
 | Trípode con maza | camina, estable; 3 piernas, brazo con maza, brazo con codo |
 | Gusano | rueda, estable; 2 antenas, columna de 3 chizitos |
@@ -109,7 +114,7 @@ Detalles de la implementación (lo que sigue describe el diseño original):
 - **Clasificación:** torso (chizito más grande cerca del centro de masa), cabeza (chizito unido arriba), piernas (apuntan abajo y tocan el piso), brazos (laterales), antenas (arriba), cola (atrás). Palito con un chizito en la punta = **maza**.
 - **Física:** masa (el chizito es ~10× más liviano por volumen que el palito), centro de masa, polígono de apoyo, momento de inercia por miembro.
 - **Stats con presupuesto:** vida (volumen de chizitos), estabilidad (apoyo / altura del centro de masa), velocidad (largo de pierna × frecuencia de paso / peso), alcance, golpe (masa de la punta × largo).
-- **Locomoción derivada:** 2+ piernas camina; 1 salta; 0 rueda o se arrastra; centro de masa fuera del apoyo = "no se para".
+- **Locomoción derivada:** 2+ piernas camina; 1 salta; 0 rueda o se arrastra; centro de masa fuera del apoyo = "se cae" (inestable).
 - **Debug:** overlay con miembros por color, centro de masa y polígono de apoyo.
 
 ### Fase 3: constructor — HECHA
@@ -188,6 +193,36 @@ Cómo quedó:
 
 Pendiente de pulido (de las fases 3 y 5): la bandeja de copetín dentro de la escena y miniaturas 3D en el constructor, radar de stats, ajustar la bisagra del quebrado al armar; que los escombros choquen con los muñecos en pie; la bisagra animada en los golpes; la huella del cuerpo es solo el torso; la mordida algo oscura por el AO.
 
+### Fase 7: interfaz, modo libre y celulares — HECHA (2026-12-13)
+
+Pedido del usuario después de aprobar el MVP. Cómo quedó:
+- **Barra de la izquierda** (`ui/Sidebar.tsx`): abierta, el selector de modo y todo lo del modo; cerrada, un riel de íconos con lo más usado (piezas y herramientas en Diseño, golpes en Modo libre, otro rival en Pelear). En pantallas de menos de 768 px arranca cerrada y abierta va encima de la escena (se cierra al elegir algo). Nunca más alta que la escena: lo que no entra se scrollea adentro.
+- **Modos** en vez de la barra de pestañas: **Diseño** (antes Armar), **Modo libre** (antes Mover) y **Pelear**. Anatomía y Piezas solo en desarrollo (`import.meta.env.DEV`), en un recuadro punteado. Pelear está deshabilitado si tu muñeco es inestable (el motivo va en el tooltip y en una línea abajo del selector).
+- **Diseño:** nombre editable (renombrar no entra al historial; los muñecos nuevos arrancan con un nombre al azar de `NAMES` en `builder/history.ts`, y "Nuevo muñeco" deja el nombre seleccionado para escribir). Pestañas **Partes** (por defecto: chizitos, palitos, herramientas) y **Plantillas** (fotos de los 5 presets; reemplaza el muñeco, se deshace con deshacer y conserva el nombre). Sacar, girar, simetría, deshacer y rehacer son íconos. Se sacaron el selector "Muestras…" y el botón "Probar".
+- **Estadísticas a pedido** (botón en Diseño y Modo libre; en Anatomía siempre). Se sacó el peso (la barra y los gramos); `Stats` ya no tiene `peso`.
+- **Modo libre:** al entrar, **la prueba** (la que antes era "Probar"): el muñeco cae al plato desde un poco más arriba y rebota (con un "toc"); si es inestable, vuelca (`rig/DropTest.tsx`) y aparece el aviso con "Ir a Diseño". Si es estable, es el mismo `Fighter` de la pelea sin rival, manejado por `PlayerController` (`fight/player.ts`): WASD/flechas para caminar, **1 a n** eligen el golpe y el **click** (sin arrastrar) lo tira; un click durante el golpe anterior se guarda 0.5 s. Sin rival, los golpes apuntan derecho al frente desde donde salen. Los golpes van ordenados por fuerza (como en `analyze`); si hay dos del mismo tipo, dice el lado ("Piña (izq.)": la izquierda del muñeco es +X). Zumbido al pegar.
+- **Celulares:** riel de íconos, joystick abajo a la izquierda y botón "¡Pegar!" abajo a la derecha en el modo libre (o tocar la escena); en el constructor, el fantasma se calcula también al apoyar el dedo (un toque no pasa por encima antes del click) y no se borra con el `pointerout` que llega antes del click; textos "Tocá…" en vez de "Hacé click…". En pantallas verticales el FOV vertical crece para que entre de ancho lo mismo que en una pantalla cuadrada (con 28° fijos el muñeco llenaba la pantalla). HUD de la pelea y estadísticas acomodados (las estadísticas van abajo, al lado del riel). El sonido es un ícono arriba a la derecha en desktop; en celulares, en el menú y el riel.
+- **Alto de la página:** vive dentro de `LabLayout` (`py-10`): el contenedor del Canvas es `fixed` de `top-10` al borde de abajo. Antes medía `100svh` desde 2.5 rem más abajo y se cortaba.
+- **Cámara:** puede bajar hasta ver el muñeco apenas desde abajo: el ángulo máximo sale, en cada cuadro, de la distancia al blanco y de la altura del plato o la mesa debajo de la cámara (`CameraFloor` en `LookDevStage`), con un margen de 5 mm y como mucho 20° mirando hacia arriba.
+- **Patas en la tapa de abajo:** en "sale derecho", la tapa de abajo solo engancha al polo a menos de 12° (la de arriba sigue en 55°, para los cuellos): con la cámara baja se apunta donde se quiere.
+- **Patas apenas cortas:** una pata que apunta para abajo apoya aunque le falten hasta 6 mm (`LEG_GROUND_TOLERANCE`); el motor pone todos los pies en el piso (`footHeight = 0`) y el cuerpo se inclina. Antes, las patas abiertas desde la tapa de abajo (cuanto más abiertas, más arriba queda la punta) contaban como brazos: el trípode del usuario salía "1 pierna, 4 brazos", saltando en una pata y sin patada.
+- **Cabezazo:** no baja más de ~17° (apuntando al rival) ni sigue mucho hacia abajo, y el cuerpo se inclina menos (como mucho 0.3 rad más 0.18): con el cuerpo inclinado la cabeza se metía en el torso.
+- "De la foto" pasó a llamarse **Persona**. Los textos de la interfaz no dicen "no se para" (suena mal en Argentina): "es inestable", "mantener el equilibrio".
+
+Segunda tanda (mismo día):
+- **Brazos en cadena giran desde el hombro** (torso → palito → chizito → … → maza o punta libre): `analyze` sube desde el miembro por huesos "columna" con chizitos en el aire hasta el torso y guarda el palito del hombro en `Attack.shoulder`; fuerza y carga salen de la masa, la inercia y el largo de toda la cadena (no de un cuello ni de una columna apoyada, como la de un gusano). En `planMoves` gira el segmento del hombro, pegan todas las piezas de la cadena y lo que apunta al blanco es la punta. **Latigazo:** en cada cuadro del golpe el `Fighter` mide cuánto aceleró o frenó el giro del hombro y se lo pasa, al revés, a los resortes de los tramos de adentro (`DollMotor.kickSpring`, `WHIP` 0.6, ×0.8 por tramo). Vale para mazazo y piña.
+- **Topes:** el seguimiento dura como mucho 0.3 s y la vuelta 0.7 s (una cadena pesada tardaba segundos). La punta de una piña o un mazazo no baja más de lo que permite la altura del pivote, el largo, el radio de la maza y la inclinación del cuerpo (con cadena, 0.3 rad más de margen por el latigazo): antes la maza se enterraba en el plato.
+- **Pivote hundido:** cada palito gira a mitad de camino entre donde sale del chizito y la punta clavada (`PIVOT_DEPTH` en `rig/buildRig.ts`; las caderas también). Girando en la salida, la parte clavada asomaba del otro lado del agujero (un subibaja). Un palito que atraviesa el chizito gira en la salida.
+- **R por herramienta:** el cuerpo, el palito y el chizito ensartado guardan cada uno su orientación (antes, acostar el cuerpo dejaba el palito en "pata").
+- **Patada con dos patas** (la Persona ahora patea): apoyada un instante en la otra.
+- Ícono de Pelear: un guante de boxeo (relleno, toma el color del texto).
+
+**Balance (a revisar):** 40 peleas muestras contra rivales generados (seeds 7000 + 31k, lados alternados de a 5): las muestras ganan **14 – 26** (lado 0: 24, lado 1: 16; 34 KO, 3 afuera, 3 por puntos; mediana 41 s). Con la patada solo desde 3 patas da 16 – 24: la patada de los bípedos explica unas 2 peleas. La medición de la fase 5 (22 – 18) fue con otras seeds y antes de esta fase (tolerancia de patas, pivote, cabezazo más corto, tope de la punta), así que no se sabe cuál pesó más. La Persona conecta bien (85 % de los cabezazos, 78 % de las patadas) pero recibe el doble de golpes. Para medir: `FightSim` sin dibujar desde la consola (ver notas técnicas).
+
+Pendiente:
+- La lista de golpes del modo libre usa el orden de `analyze` (por fuerza): si cambia la fuerza relativa, cambian los números.
+- Revisar el balance (arriba).
+
 ---
 
 ## Notas técnicas
@@ -196,6 +231,7 @@ Pendiente de pulido (de las fases 3 y 5): la bandeja de copetín dentro de la es
 - **Luz:** el sol tiene que dominar sobre el ambiente (ver `LIGHT` en [scene/lighting.ts](scene/lighting.ts)); con mucho ambiente las sombras desaparecen y el plato se lava.
 - **Texturas:** se generan una vez detrás del loader (dos frames de espera) y se cachean; en pantallas táctiles van a la mitad de resolución.
 - **Verificación visual:** Chrome headless con la GPU real vía CDP (script `shot.mjs`, temporal) para sacar capturas con zoom y rotación de OrbitControls. Ojo: cortar la salida con `Select-Object -First` mata el proceso antes de capturar, y `--user-data-dir` tiene que ser una ruta absoluta (con una relativa Chrome no abre el puerto).
+- **Fotos de las plantillas** (`builder/templates/*.webp`, 276 px): capturas de la vista Anatomía (solo en desarrollo) con el esqueleto apagado y la barra cerrada, a 1440×900 y DPR 1, recortando `x 455, y 180, 530 × 530` a escala 0.52, WebP calidad 82 (`Page.captureScreenshot` con `clip` por CDP). Si cambia un preset o el look, hay que sacarlas de nuevo.
 - **Probar la pelea sin dibujar:** con el dev server andando, en cualquier página `await import("/src/components/Chizitos/fight/sim.ts")` y avanzar un `FightSim` con `step(1/60)` hasta el evento `end` (Vite sirve los módulos TS). Así se midieron duración, resultados y sesgo de lado.
 - **Rendimiento (2026-12-13):** medido con Chrome headless en esta notebook (Ryzen 9 + RTX 3060 + gráfica integrada AMD). Por defecto Windows le da a Chrome la **integrada**: ahí la escena iba a ~20 fps en pantalla de alta densidad, con la 3060 a 300–500. Para el desarrollo, poner Chrome en "Alto rendimiento" (Configuración de Windows > Pantalla > Gráficos) y verificar en `chrome://gpu`.
   - Lo caro era el postproceso, no los polígonos: N8AO en "high" (64 muestras por píxel) se llevaba ~19 ms por cuadro en la integrada; el panel de r3f-perf, ~12 ms (ahora solo con `?perf`); el desenfoque corría aunque estuviera apagado. El softbox (`RectAreaLight`) cuesta ~4 ms en la integrada a DPR 2 y se dejó (el usuario quiere ver capturas antes de sacarlo). La sombra de 4096 costaba ~2 ms y se dejó por las penumbras.

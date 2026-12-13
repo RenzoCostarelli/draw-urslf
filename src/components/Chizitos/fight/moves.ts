@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { partMass, type Attack, type AttackKind } from "../model/anatomy";
+import { CHIZITO_TYPES } from "../model/catalog";
 import type { DollDesign, PalitoPart } from "../model/design";
 import type { Rig } from "../rig/buildRig";
 import { partChain } from "./colliders";
@@ -49,6 +50,15 @@ export interface Move {
   airborne: boolean;
   /** Giro completo del cuerpo (coletazo). */
   spin: boolean;
+  /**
+   * Brazo en cadena: los segmentos que cuelgan del que gira, con su
+   * profundidad. Sus resortes sienten el giro del hombro (latigazo).
+   */
+  chain: { id: string; depth: number }[];
+  /** Del pivote a la punta (al centro de la maza, si tiene). */
+  length: number;
+  /** Lo que la punta tiene que quedar por encima del piso (el radio de la maza y un margen). */
+  tipClear: number;
 }
 
 const clamp = THREE.MathUtils.clamp;
@@ -56,11 +66,12 @@ const clamp = THREE.MathUtils.clamp;
 /** Duraciones a partir del tiempo de preparación relativo del análisis (∝ √inercia). */
 function timesFor(kind: AttackKind, w: number): MoveTimes {
   if (kind === "embestida") return { carga: 0.45, golpe: 0.3, seguimiento: 0.18, vuelta: 0.4 };
+  // con tope: un brazo en cadena pesado tiene mucha inercia y no puede tardar segundos
   const t: MoveTimes = {
     carga: clamp(0.18 + 0.75 * w, 0.25, 0.85),
     golpe: clamp(0.08 + 0.22 * w, 0.1, 0.26),
-    seguimiento: 0.12 + 0.15 * w,
-    vuelta: 0.22 + 0.35 * w,
+    seguimiento: Math.min(0.12 + 0.15 * w, 0.3),
+    vuelta: Math.min(0.22 + 0.35 * w, 0.7),
   };
   if (kind === "coletazo") t.golpe = 0.3 + 0.2 * w; // una vuelta entera
   return t;
@@ -70,6 +81,15 @@ function timesFor(kind: AttackKind, w: number): MoveTimes {
 function subtree(rig: Rig, id: string): string[] {
   const out = [id];
   for (const child of rig.segments.get(id)?.children ?? []) out.push(...subtree(rig, child));
+  return out;
+}
+
+/** Los segmentos que cuelgan de `id` (sin él), con su profundidad. */
+function descendants(rig: Rig, id: string, depth = 1, out: Move["chain"] = []): Move["chain"] {
+  for (const child of rig.segments.get(id)?.children ?? []) {
+    out.push({ id: child, depth });
+    descendants(rig, child, depth + 1, out);
+  }
   return out;
 }
 
@@ -92,6 +112,9 @@ export function planMoves(rig: Rig, design: DollDesign): Move[] {
       lunge: 0.35,
       airborne: false,
       spin: false,
+      chain: [] as Move["chain"],
+      length: 0.3,
+      tipClear: 0.03,
     };
 
     if (attack.kind === "embestida") {
@@ -143,6 +166,8 @@ export function planMoves(rig: Rig, design: DollDesign): Move[] {
     const palito = parts.get(seg.limb.palito) as PalitoPart | undefined;
     const knee = seg.limb.knee && palito ? { palito: palito.id, rest: palito.hinge ?? 0 } : null;
     const forward = Math.max(seg.pivot.z - center.z, 0);
+    const tipPart = seg.limb.tipChizito ? parts.get(seg.limb.tipChizito) : undefined;
+    const tipClear = (tipPart?.kind === "chizito" ? CHIZITO_TYPES[tipPart.type].shape.radius : 0) + 0.03;
 
     if (attack.kind === "coletazo") {
       moves.push({
@@ -182,7 +207,28 @@ export function planMoves(rig: Rig, design: DollDesign): Move[] {
       continue;
     }
 
-    // piña y mazazo: brazos, antenas con maza
+    // piña y mazazo: brazos, antenas con maza. Un brazo en cadena gira desde el
+    // hombro con todo lo que cuelga, y lo que apunta al blanco es la punta (la maza)
+    const shoulder = attack.shoulder ? segments.get(`bone:${attack.shoulder}`) : undefined;
+    if (shoulder) {
+      const toTip = tip.clone().sub(shoulder.pivot);
+      const chainStrikers = subtree(rig, shoulder.id);
+      moves.push({
+        ...base,
+        segment: shoulder.id,
+        strikers: chainStrikers,
+        pivot: shoulder.pivot.clone(),
+        restDir: toTip.clone().normalize(),
+        side,
+        knee,
+        mass: massOf(chainStrikers),
+        reach: Math.max(shoulder.pivot.z - center.z, 0) + toTip.length() * 0.9,
+        chain: descendants(rig, shoulder.id),
+        length: toTip.length(),
+        tipClear,
+      });
+      continue;
+    }
     moves.push({
       ...base,
       segment: seg.id,
@@ -191,6 +237,8 @@ export function planMoves(rig: Rig, design: DollDesign): Move[] {
       restDir: seg.restDir.clone(),
       side,
       knee,
+      length: seg.reach,
+      tipClear,
       mass: massOf(strikers),
       reach: forward + seg.reach * 0.9,
     });
@@ -237,7 +285,8 @@ export function followDirection(move: Move, aim: THREE.Vector3): THREE.Vector3 {
       d.y -= 0.7;
       break;
     case "cabezazo":
-      d.y -= 0.4;
+      // poco: el cuerpo ya se tira adelante y la cabeza no tiene que meterse en el torso
+      d.y -= 0.15;
       break;
     case "patada":
       d.y += 0.5;

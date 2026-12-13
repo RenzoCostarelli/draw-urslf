@@ -255,6 +255,11 @@ export function snapToCenter(draft: Draft): Draft {
 
 /** En la tapa de un chizito, el palito se engancha al polo si está a menos de esto. */
 const CAP_SNAP = THREE.MathUtils.degToRad(55);
+/**
+ * En la tapa de abajo, solo muy cerca del polo: ahí van las patas, y con la
+ * cámara baja se ve la tapa y se apunta donde se quiere.
+ */
+const CAP_SNAP_BELOW = THREE.MathUtils.degToRad(12);
 
 /**
  * Dónde y hacia dónde sale un palito clavado en `point` de la cápsula: la normal
@@ -262,6 +267,7 @@ const CAP_SNAP = THREE.MathUtils.degToRad(55);
  * cerca del eje, el palito sale del polo y en la dirección del eje: un click en
  * cualquier parte de la tapa de arriba da un cuello derecho y centrado (desde
  * una cámara alta, el rayo pega en el borde de la tapa que mira a la cámara).
+ * En la tapa de abajo el palito sale donde está el mouse (menos justo en el polo).
  */
 export function surfaceAnchor(c: Capsule, point: THREE.Vector3) {
   const ab = c.b.clone().sub(c.a);
@@ -273,7 +279,8 @@ export function surfaceAnchor(c: Capsule, point: THREE.Vector3) {
   n.normalize();
   if ((raw <= 0 || raw >= 1) && ab.lengthSq() > 1e-10) {
     const pole = (raw >= 1 ? ab.clone() : ab.clone().negate()).normalize();
-    if (n.angleTo(pole) < CAP_SNAP) return { point: axisPoint.addScaledVector(pole, c.radius), normal: pole };
+    const snap = pole.y < -0.5 ? CAP_SNAP_BELOW : CAP_SNAP;
+    if (n.angleTo(pole) < snap) return { point: axisPoint.addScaledVector(pole, c.radius), normal: pole };
   }
   return { point: point.clone(), normal: n };
 }

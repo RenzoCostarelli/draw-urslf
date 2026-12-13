@@ -1,77 +1,58 @@
 import { Canvas } from "@react-three/fiber";
 import { Perf } from "r3f-perf";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import AnatomyPanel from "../../../components/Chizitos/anatomy/AnatomyPanel";
-import type {
-  BuilderStatus,
-  BuilderTool,
-} from "../../../components/Chizitos/builder/BuilderScene";
-import BuilderToolbar from "../../../components/Chizitos/builder/BuilderToolbar";
+import type { BuilderStatus, BuilderTool } from "../../../components/Chizitos/builder/BuilderScene";
+import { BuilderPanel, BuilderRail, type BuilderToolsProps } from "../../../components/Chizitos/builder/BuilderToolbar";
 import {
-  EMPTY_DESIGN,
+  displayName,
+  emptyDesign,
   historyReducer,
   loadSavedDesign,
+  randomName,
   saveDesign,
 } from "../../../components/Chizitos/builder/history";
-import type { Orientation } from "../../../components/Chizitos/builder/placement";
-import FightHud, {
-  type Callout,
-  type HudIntro,
-} from "../../../components/Chizitos/fight/FightHud";
+import { ORIENTATION_NAMES, type Orientation } from "../../../components/Chizitos/builder/placement";
+import FightHud, { type Callout, type HudIntro } from "../../../components/Chizitos/fight/FightHud";
+import { planMoves } from "../../../components/Chizitos/fight/moves";
+import { moveLabels, PlayerController } from "../../../components/Chizitos/fight/player";
 import { generateRival } from "../../../components/Chizitos/fight/rival";
+import type { EndReason, FightEvent, FightSetup } from "../../../components/Chizitos/fight/sim";
 import { fightSound } from "../../../components/Chizitos/fight/sound";
-import type {
-  EndReason,
-  FightEvent,
-  FightSetup,
-} from "../../../components/Chizitos/fight/sim";
-import LookDevStage, {
-  type LabView,
-} from "../../../components/Chizitos/lookdev/LookDevStage";
-import {
-  analyze,
-  type Anatomy,
-  type AttackKind,
-} from "../../../components/Chizitos/model/anatomy";
-import {
-  CHIZITO_ORDER,
-  PALITO_ORDER,
-} from "../../../components/Chizitos/model/catalog";
-import { reseed } from "../../../components/Chizitos/model/design";
+import LookDevStage, { type LabView } from "../../../components/Chizitos/lookdev/LookDevStage";
+import { analyze, type Anatomy, type AttackKind } from "../../../components/Chizitos/model/anatomy";
+import { CHIZITO_ORDER, PALITO_ORDER } from "../../../components/Chizitos/model/catalog";
+import { reseed, type DollDesign } from "../../../components/Chizitos/model/design";
 import { PRESETS } from "../../../components/Chizitos/model/presets";
 import { hashSeed } from "../../../components/Chizitos/model/rng";
+import { buildRig } from "../../../components/Chizitos/rig/buildRig";
+import { FALL_TIME, TIP_TIME } from "../../../components/Chizitos/rig/fall";
 import { BACKGROUND } from "../../../components/Chizitos/scene/lighting";
+import { Button, Divider, Hint, IconButton, Section } from "../../../components/Chizitos/ui/controls";
+import {
+  IconDesign,
+  IconDice,
+  IconSoundOff,
+  IconSoundOn,
+  IconStats,
+  IconWalk,
+} from "../../../components/Chizitos/ui/icons";
+import { SMALL_QUERY, TOUCH_QUERY, useMediaQuery } from "../../../components/Chizitos/ui/media";
+import Sidebar, { ModeSelector, type Mode } from "../../../components/Chizitos/ui/Sidebar";
+import TouchStick from "../../../components/Chizitos/ui/TouchStick";
+
+const DEV = import.meta.env.DEV;
 
 /**
  * El panel de r3f-perf cuesta (en una gráfica integrada, ~12 ms por cuadro):
  * solo en desarrollo y pidiéndolo con `?perf` en la URL.
  */
-const SHOW_PERF =
-  import.meta.env.DEV && new URLSearchParams(window.location.search).has("perf");
+const SHOW_PERF = DEV && new URLSearchParams(window.location.search).has("perf");
 
 /** Medidor de fps liviano: siempre en desarrollo; publicado, con `?fps`. */
-const SHOW_FPS =
-  import.meta.env.DEV || new URLSearchParams(window.location.search).has("fps");
+const SHOW_FPS = DEV || new URLSearchParams(window.location.search).has("fps");
 
-const DESCRIPTION =
-  "Muñecos de chizitos y palitos que pelean. Texturas, luz y animación procedurales.";
-
-type Mode = "armar" | "mover" | "pelear" | "anatomia" | "piezas";
-
-const MODES: { id: Mode; label: string }[] = [
-  { id: "armar", label: "Armar" },
-  { id: "mover", label: "Mover" },
-  { id: "pelear", label: "Pelear" },
-  { id: "anatomia", label: "Anatomía" },
-  { id: "piezas", label: "Piezas" },
-];
+const DESCRIPTION = "Muñecos de chizitos y palitos que pelean. Texturas, luz y animación procedurales.";
 
 const HIT_TEXT: Record<AttackKind, string> = {
   piña: "¡Piña!",
@@ -80,6 +61,16 @@ const HIT_TEXT: Record<AttackKind, string> = {
   coletazo: "¡Coletazo!",
   patada: "¡Patada!",
   embestida: "¡Embestida!",
+};
+
+/** Nombre corto de cada golpe para el riel (44 px de ancho). */
+const SHORT_MOVE: Record<AttackKind, string> = {
+  piña: "piña",
+  mazazo: "maza",
+  cabezazo: "cabeza",
+  coletazo: "cola",
+  patada: "patada",
+  embestida: "carga",
 };
 
 const END_TEXT: Record<EndReason, string> = {
@@ -102,6 +93,12 @@ const FRESH_FIGHT: FightHudState = {
   intro: null,
 };
 
+const STANCE_HINT = {
+  camina: "Camina",
+  salta: "Salta en una pata",
+  rueda: "Se arrastra",
+};
+
 /** Cartel de la presentación: cómo anda y qué golpes tiene. */
 function describeFighter(a: Anatomy) {
   const kinds = [...new Set(a.attacks.map((x) => x.kind))];
@@ -116,12 +113,6 @@ function initialRivalSeed() {
   return Number.isFinite(param) && param > 0 ? param : randomSeed();
 }
 
-const STANCE_HINT = {
-  camina: "Camina",
-  salta: "Salta en una pata",
-  rueda: "Se arrastra",
-};
-
 /** Herramientas en el orden de las teclas 1–9. */
 const TOOLS: BuilderTool[] = [
   ...CHIZITO_ORDER.map((type): BuilderTool => ({ kind: "chizito", type })),
@@ -129,188 +120,174 @@ const TOOLS: BuilderTool[] = [
   { kind: "borrar" },
 ];
 
-function Toggle({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: string;
-}) {
+/** Muestra lo de adentro recién después de `ms` (se reinicia cada vez que se monta). */
+function Delayed({ ms, children }: { ms: number; children: ReactNode }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setShown(true), ms);
+    return () => clearTimeout(id);
+  }, [ms]);
+  return shown ? children : null;
+}
+
+/** Aviso en el medio de la escena (no hay muñeco para mover o pelear). */
+function Notice({ children, onDesign }: { children: ReactNode; onDesign: () => void }) {
   return (
-    <button
-      onClick={onClick}
-      className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${
-        active
-          ? "bg-white text-neutral-900"
-          : "bg-white/40 text-neutral-800 hover:bg-white/60"
-      }`}
-    >
-      {children}
-    </button>
+    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center pr-3 pl-[4.5rem] md:px-4">
+      <div className="pointer-events-auto flex max-w-xs flex-col items-center gap-3 rounded-2xl bg-white/85 p-4 text-center text-sm text-neutral-800 shadow-lg backdrop-blur-md">
+        {children}
+        <Button primary icon={<IconDesign />} onClick={onDesign}>
+          Ir a Diseño
+        </Button>
+      </div>
+    </div>
   );
 }
 
 export default function ChizitosBuilder() {
   const [ready, setReady] = useState(false);
-  const [mode, setMode] = useState<Mode>("armar");
+  const [mode, setMode] = useState<Mode>("diseno");
   const [batch, setBatch] = useState(1);
   const [labels, setLabels] = useState(true);
-  const [presetIndex, setPresetIndex] = useState(0);
+  const [presetIndex, setPresetIndex] = useState(-1);
   const [overlay, setOverlay] = useState(true);
   const handleReady = useCallback(() => setReady(true), []);
   const fpsRef = useRef<HTMLParagraphElement>(null);
 
-  // ---------- Constructor ----------
+  // ---------- Barra de la izquierda ----------
+  const small = useMediaQuery(SMALL_QUERY);
+  const touch = useMediaQuery(TOUCH_QUERY);
+  // en celulares arranca cerrada (riel de íconos) para dejar la escena libre
+  const [sidebarOpen, setSidebarOpen] = useState(() => !window.matchMedia(SMALL_QUERY).matches);
+  const [statsOpen, setStatsOpen] = useState(false);
+  /** En pantallas chicas la barra abierta tapa la escena: se cierra al elegir algo. */
+  const closeIfSmall = useCallback(() => {
+    if (small) setSidebarOpen(false);
+  }, [small]);
+  const toggleStats = useCallback(() => {
+    setStatsOpen((s) => !s);
+    closeIfSmall();
+  }, [closeIfSmall]);
+
+  // ---------- Diseño (constructor) ----------
   const [history, dispatch] = useReducer(historyReducer, undefined, () => ({
     past: [],
     present: loadSavedDesign(),
     future: [],
   }));
   const built = history.present;
-  const builtAnatomy = useMemo(() => analyze(built), [built]);
+  const builtParts = built.parts;
+  // el nombre no cambia la anatomía: escribirlo no vuelve a analizar el muñeco
+  const builtAnatomy = useMemo(() => analyze({ version: 1, name: "", parts: builtParts }), [builtParts]);
   useEffect(() => saveDesign(built), [built]);
 
-  const [tool, setTool] = useState<BuilderTool>({
-    kind: "chizito",
-    type: CHIZITO_ORDER[0],
+  const [tool, setTool] = useState<BuilderTool>({ kind: "chizito", type: CHIZITO_ORDER[0] });
+  // la R de cada herramienta por separado: acostar el cuerpo no deja al palito en "pata"
+  const [orientations, setOrientations] = useState<Record<keyof typeof ORIENTATION_NAMES, Orientation>>({
+    torso: 0,
+    palito: 0,
+    ensartado: 0,
   });
-  const [orientation, setOrientation] = useState<Orientation>(0);
   const [symmetry, setSymmetry] = useState(true);
-  const [testing, setTesting] = useState(false);
   const [status, setStatus] = useState<BuilderStatus | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
 
-  const handleChange = useCallback(
-    (design: typeof built) => dispatch({ type: "set", design }),
-    [],
+  const handleChange = useCallback((design: DollDesign) => dispatch({ type: "set", design }), []);
+  // qué está girando la R: el cuerpo (primer chizito), el palito o el chizito ensartado
+  const orientationKey: keyof typeof ORIENTATION_NAMES | null =
+    tool.kind === "palito" ? "palito" : tool.kind === "chizito" ? (builtParts.length === 0 ? "torso" : "ensartado") : null;
+  const orientation = orientationKey ? orientations[orientationKey] : 0;
+  const rotate = useCallback(() => {
+    if (!orientationKey) return;
+    setOrientations((o) => ({ ...o, [orientationKey]: ((o[orientationKey] + 1) % 3) as Orientation }));
+  }, [orientationKey]);
+  const builtName = built.name;
+  const loadTemplate = useCallback(
+    (i: number) => {
+      const design = reseed(PRESETS[i], randomSeed());
+      // la plantilla es un punto de partida: el nombre sigue siendo el del usuario
+      dispatch({ type: "set", design: { ...design, name: builtName } });
+      closeIfSmall();
+    },
+    [builtName, closeIfSmall],
   );
-  const rotate = useCallback(
-    () => setOrientation((o) => ((o + 1) % 3) as Orientation),
-    [],
-  );
-  const loadPreset = useCallback((i: number) => {
-    const design = reseed(PRESETS[i], Math.floor(Math.random() * 1e9));
-    dispatch({ type: "set", design: { ...design, name: "Mi muñeco" } });
-    setTesting(false);
-  }, []);
+  const startNew = useCallback(() => {
+    dispatch({ type: "set", design: emptyDesign(randomName(builtName)) });
+    setStatsOpen(false);
+    setTool({ kind: "chizito", type: CHIZITO_ORDER[0] });
+    // con teclado, listo para escribir el nombre (en celulares abriría el teclado encima de todo)
+    if (!touch) {
+      requestAnimationFrame(() => {
+        nameRef.current?.focus();
+        nameRef.current?.select();
+      });
+    }
+  }, [builtName, touch]);
 
-  const counts = useMemo(
-    () => ({
-      chizito: built.parts.filter((p) => p.kind === "chizito").length,
-      palito: built.parts.filter((p) => p.kind === "palito").length,
-    }),
-    [built],
-  );
-
-  // Atajos de teclado del constructor
-  useEffect(() => {
-    if (mode !== "armar") return;
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName))
-        return;
-      const key = e.key.toLowerCase();
-      if ((e.ctrlKey || e.metaKey) && key === "z") {
-        e.preventDefault();
-        dispatch({ type: e.shiftKey ? "redo" : "undo" });
-      } else if ((e.ctrlKey || e.metaKey) && key === "y") {
-        e.preventDefault();
-        dispatch({ type: "redo" });
-      } else if (e.ctrlKey || e.metaKey || e.altKey) {
-        return;
-      } else if (key === "escape") {
-        setTesting(false);
-      } else if (testing) {
-        return;
-      } else if (key === "r") {
-        rotate();
-      } else if (key === "delete" || key === "backspace") {
-        setTool({ kind: "borrar" });
-      } else if (/^[1-9]$/.test(key)) {
-        setTool(TOOLS[Number(key) - 1]);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [mode, testing, rotate]);
-
-  // ---------- Muestras (pestaña Anatomía) ----------
-  // El análisis depende solo de la forma: las seeds cambian los grumos, no la anatomía
-  const anatomy = useMemo(() => analyze(PRESETS[presetIndex]), [presetIndex]);
-  const design = useMemo(
-    () => reseed(PRESETS[presetIndex], batch),
-    [presetIndex, batch],
-  );
-
-  // ---------- Mover (sandbox de animación) ----------
-  // el muñeco armado, o la muestra elegida (comparte la elección con Anatomía)
-  const [moverSource, setMoverSource] = useState<"armado" | "muestra">(
-    "armado",
-  );
-  const [autoWalk, setAutoWalk] = useState(true);
+  // ---------- Modo libre ----------
+  const player = useMemo(() => new PlayerController(), []);
+  const [autoWalk, setAutoWalk] = useState(false);
   const [feetDebug, setFeetDebug] = useState(false);
+  const [selectedMove, setSelectedMove] = useState(0);
   const canMoveBuilt = builtAnatomy.torso !== null;
-  const movingBuilt = moverSource === "armado" && canMoveBuilt;
-  const moverDesign = movingBuilt ? built : design;
-  const moverAnatomy = movingBuilt ? builtAnatomy : anatomy;
+  const standsBuilt = canMoveBuilt && builtAnatomy.balance !== "se cae";
+  // los mismos golpes que arma el Fighter (sin las piezas sueltas, como él)
+  const freeMoves = useMemo(() => {
+    if (mode !== "libre" || !standsBuilt) return [];
+    const loose = new Set(builtAnatomy.loose);
+    const design = loose.size ? { ...built, parts: built.parts.filter((p) => !loose.has(p.id)) } : built;
+    const anatomy = loose.size ? analyze(design) : builtAnatomy;
+    const rig = buildRig(design, anatomy);
+    const moves = planMoves(rig, design);
+    const names = moveLabels(moves, rig.center);
+    return moves.map((m, i) => ({ kind: m.kind, label: names[i] }));
+  }, [mode, standsBuilt, built, builtAnatomy]);
+  const selected = Math.min(selectedMove, Math.max(0, freeMoves.length - 1));
+  useEffect(() => player.select(selected), [player, selected]);
+  useEffect(() => player.setAutoWalk(autoWalk), [player, autoWalk]);
+  const strike = useCallback(() => {
+    fightSound.unlock();
+    player.strike();
+  }, [player]);
 
   // ---------- Pelear ----------
-  // el muñeco armado (si se para) o una muestra, contra un rival generado con seed
-  const canFightBuilt =
-    builtAnatomy.torso !== null &&
-    builtAnatomy.balance !== "se cae" &&
-    builtAnatomy.loose.length === 0;
-  const [fighterChoice, setFighterChoice] = useState<"armado" | number>(
-    "armado",
-  );
+  // tu muñeco (si se para) contra un rival generado con seed
+  const canFightBuilt = standsBuilt && builtAnatomy.loose.length === 0;
   const [rivalSeed, setRivalSeed] = useState(initialRivalSeed);
   const [fightRound, setFightRound] = useState(0);
   const [fightHud, setFightHud] = useState<FightHudState>(FRESH_FIGHT);
-  // presentación completa al entrar o con otro luchador; corta en la revancha
+  // presentación completa al entrar o con otro rival; corta en la revancha
   const [introKind, setIntroKind] = useState<"completa" | "corta">("completa");
   const [soundOn, setSoundOn] = useState(() => !fightSound.muted);
-  const fightingBuilt = fighterChoice === "armado" && canFightBuilt;
-  const playerDesign = fightingBuilt
-    ? built
-    : PRESETS[typeof fighterChoice === "number" ? fighterChoice : 0];
-  const playerAnatomy = useMemo(
-    () => (fightingBuilt ? builtAnatomy : analyze(playerDesign)),
-    [fightingBuilt, builtAnatomy, playerDesign],
-  );
   // el rival depende del presupuesto del jugador: se genera solo al pelear
   const rival = useMemo(
-    () => (mode === "pelear" ? generateRival(rivalSeed, playerAnatomy) : null),
-    [mode, rivalSeed, playerAnatomy],
+    () => (mode === "pelear" && canFightBuilt ? generateRival(rivalSeed, builtAnatomy) : null),
+    [mode, canFightBuilt, rivalSeed, builtAnatomy],
   );
   const fightSetup = useMemo<FightSetup | null>(
     () =>
       rival
         ? {
-            designs: [playerDesign, rival.design],
-            names: [playerDesign.name, rival.design.name],
+            designs: [built, rival.design],
+            names: [displayName(built), rival.design.name],
             seed: hashSeed(rivalSeed, fightRound),
             intro: introKind,
           }
         : null,
-    [rival, playerDesign, rivalSeed, fightRound, introKind],
+    [rival, built, rivalSeed, fightRound, introKind],
   );
   const fightSubtitles = useMemo<[string, string]>(
-    () => [describeFighter(playerAnatomy), rival ? describeFighter(rival.anatomy) : ""],
-    [playerAnatomy, rival],
+    () => [describeFighter(builtAnatomy), rival ? describeFighter(rival.anatomy) : ""],
+    [builtAnatomy, rival],
   );
-  const restartFight = useCallback(
-    (change?: { rival?: boolean; fighter?: "armado" | number; full?: boolean }) => {
-      if (change?.rival) setRivalSeed(randomSeed());
-      if (change?.fighter !== undefined) setFighterChoice(change.fighter);
-      setIntroKind(change?.rival || change?.fighter !== undefined || change?.full ? "completa" : "corta");
-      // siempre desde un click: el navegador deja arrancar el audio
-      fightSound.unlock();
-      setFightRound((r) => r + 1);
-      setFightHud(FRESH_FIGHT);
-    },
-    [],
-  );
+  const restartFight = useCallback((change?: { rival?: boolean; full?: boolean }) => {
+    if (change?.rival) setRivalSeed(randomSeed());
+    setIntroKind(change?.rival || change?.full ? "completa" : "corta");
+    // siempre desde un click: el navegador deja arrancar el audio
+    fightSound.unlock();
+    setFightRound((r) => r + 1);
+    setFightHud(FRESH_FIGHT);
+  }, []);
   const calloutKey = useRef(0);
   const handleFightEvent = useCallback((e: FightEvent) => {
     const callout = (text: string, big = false): Callout => ({
@@ -323,11 +300,7 @@ export default function ChizitosBuilder() {
     } else if (e.type === "phase" && e.phase === "pelea") {
       setFightHud((h) => ({ ...h, intro: "go", callout: callout("¡A pelear!", true) }));
     } else if (e.type === "hit") {
-      const text = e.crumbled
-        ? "¡Se desmigajó!"
-        : e.broke
-          ? "¡Se partió!"
-          : HIT_TEXT[e.kind];
+      const text = e.crumbled ? "¡Se desmigajó!" : e.broke ? "¡Se partió!" : HIT_TEXT[e.kind];
       setFightHud((h) => ({ ...h, health: e.health, callout: callout(text) }));
     } else if (e.type === "end") {
       setFightHud((h) => ({
@@ -338,19 +311,69 @@ export default function ChizitosBuilder() {
       }));
     }
   }, []);
+  const toggleSound = useCallback(() => {
+    fightSound.setMuted(soundOn);
+    setSoundOn(!soundOn);
+  }, [soundOn]);
 
+  const changeMode = useCallback(
+    (next: Mode) => {
+      // si no se para, no pelea (el selector ya lo tiene deshabilitado)
+      if (next === "pelear" && !canFightBuilt) return;
+      // siempre desde un click: el navegador deja arrancar el audio (la caída del modo libre suena)
+      fightSound.unlock();
+      setMode(next);
+      if (next === "pelear") restartFight({ full: true });
+      closeIfSmall();
+    },
+    [canFightBuilt, restartFight, closeIfSmall],
+  );
+  const goDesign = useCallback(() => changeMode("diseno"), [changeMode]);
+
+  // ---------- Anatomía (solo en desarrollo): qué deduce el análisis de tu muñeco o de una muestra ----------
+  // presetIndex −1: tu muñeco (si está vacío, la primera muestra)
+  const anatomyOwn = presetIndex < 0 && built.parts.length > 0;
+  const sample = Math.max(presetIndex, 0);
+  // El análisis depende solo de la forma: las seeds cambian los grumos, no la anatomía
+  const anatomy = useMemo(() => (anatomyOwn ? builtAnatomy : analyze(PRESETS[sample])), [anatomyOwn, builtAnatomy, sample]);
+  const design = useMemo(() => (anatomyOwn ? built : reseed(PRESETS[sample], batch)), [anatomyOwn, built, sample, batch]);
+
+  // ---------- Teclado ----------
+  useEffect(() => {
+    if (mode !== "diseno" && mode !== "libre") return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
+      const key = e.key.toLowerCase();
+      if (mode === "libre") {
+        // 1 a n eligen el golpe (el click lo tira)
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (/^[1-9]$/.test(key) && Number(key) <= freeMoves.length) setSelectedMove(Number(key) - 1);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === "z") {
+        e.preventDefault();
+        dispatch({ type: e.shiftKey ? "redo" : "undo" });
+      } else if ((e.ctrlKey || e.metaKey) && key === "y") {
+        e.preventDefault();
+        dispatch({ type: "redo" });
+      } else if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      } else if (key === "r") {
+        rotate();
+      } else if (key === "delete" || key === "backspace") {
+        setTool({ kind: "borrar" });
+      } else if (/^[1-9]$/.test(key)) {
+        setTool(TOOLS[Number(key) - 1]);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mode, rotate, freeMoves.length]);
+
+  // ---------- Escena ----------
   const view: LabView =
-    mode === "mover"
-      ? {
-          kind: "mover",
-          design: moverDesign,
-          anatomy: moverAnatomy,
-          autoWalk,
-          debug: feetDebug,
-        }
-      : mode === "pelear" && fightSetup
-      ? { kind: "pelear", setup: fightSetup, onEvent: handleFightEvent }
-      : mode === "armar"
+    mode === "diseno"
       ? {
           kind: "armar",
           builder: {
@@ -359,33 +382,284 @@ export default function ChizitosBuilder() {
             tool,
             orientation,
             symmetry,
-            testing,
             onChange: handleChange,
             onStatus: setStatus,
           },
         }
-      : mode === "piezas"
-        ? { kind: "piezas" }
-        : { kind: "anatomia", design, anatomy, overlay };
+      : mode === "libre"
+        ? canMoveBuilt
+          ? { kind: "libre", design: built, anatomy: builtAnatomy, player, debug: feetDebug }
+          : { kind: "vacio" }
+        : mode === "pelear"
+          ? fightSetup
+            ? { kind: "pelear", setup: fightSetup, onEvent: handleFightEvent }
+            : { kind: "vacio" }
+          : mode === "piezas"
+            ? { kind: "piezas" }
+            : { kind: "anatomia", design, anatomy, overlay };
+
+  // ---------- Barra de la izquierda: lo de cada modo ----------
+  const builderTools: BuilderToolsProps = {
+    design: built,
+    tool,
+    onTool: (t) => {
+      setTool(t);
+      closeIfSmall();
+    },
+    symmetry,
+    onSymmetry: () => setSymmetry((s) => !s),
+    onRotate: rotate,
+    canUndo: history.past.length > 0,
+    canRedo: history.future.length > 0,
+    onUndo: () => dispatch({ type: "undo" }),
+    onRedo: () => dispatch({ type: "redo" }),
+  };
+
+  // sonido: en desktop es un ícono arriba a la derecha; en celulares va en el menú y en el riel
+  const hasSound = mode === "libre" || mode === "pelear";
+  const soundButton = (
+    <Button
+      icon={soundOn ? <IconSoundOn /> : <IconSoundOff />}
+      active={soundOn}
+      onClick={toggleSound}
+      className="md:hidden"
+    >
+      {soundOn ? "Sonido" : "Sin sonido"}
+    </Button>
+  );
+  const soundIcon = (
+    <div className="md:hidden">
+      <IconButton label="Sonido" toggle active={soundOn} onClick={toggleSound}>
+        {soundOn ? <IconSoundOn /> : <IconSoundOff />}
+      </IconButton>
+    </div>
+  );
+  const notStanding = !canMoveBuilt
+    ? "Todavía no armaste un muñeco."
+    : builtAnatomy.balance === "se cae"
+      ? "Tu muñeco es inestable: se cae."
+      : builtAnatomy.loose.length > 0
+        ? "Tu muñeco tiene piezas sueltas."
+        : null;
+
+  let panel: ReactNode;
+  let rail: ReactNode = null;
+  if (mode === "diseno") {
+    panel = (
+      <BuilderPanel
+        {...builderTools}
+        onRename={(name) => dispatch({ type: "rename", name })}
+        nameRef={nameRef}
+        onNew={startNew}
+        onTemplate={loadTemplate}
+        statsOpen={statsOpen}
+        onStats={toggleStats}
+      />
+    );
+    rail = <BuilderRail {...builderTools} />;
+  } else if (mode === "libre") {
+    const n = freeMoves.length;
+    panel = (
+      <>
+        <Section title="Golpes" aside={n > 1 ? `teclas 1–${n}` : n === 1 ? "tecla 1" : undefined}>
+          {!canMoveBuilt ? (
+            <Hint>Todavía no armaste un muñeco.</Hint>
+          ) : !standsBuilt ? (
+            <Hint>Tu muñeco es inestable: se cae y no puede pegar. Arreglalo en Diseño.</Hint>
+          ) : n === 0 ? (
+            <Hint>No tiene con qué pegar.</Hint>
+          ) : (
+            <>
+              <ol className="grid gap-1">
+                {freeMoves.map((m, i) => (
+                  <li key={i}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMove(i)}
+                      aria-pressed={i === selected}
+                      className={`flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm font-medium transition-colors ${
+                        i === selected ? "bg-neutral-900 text-white shadow" : "text-neutral-800 hover:bg-white/80"
+                      }`}
+                    >
+                      <kbd
+                        className={`grid h-6 w-6 shrink-0 place-items-center rounded-md font-sans text-xs font-bold ${
+                          i === selected ? "bg-white/20" : "bg-white ring-1 ring-neutral-900/10"
+                        }`}
+                      >
+                        {i + 1}
+                      </kbd>
+                      {m.label}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+              <div className="mt-2">
+                <Hint>
+                  {touch
+                    ? "Tocá la escena o «¡Pegar!» para tirar el golpe elegido."
+                    : `Elegí el golpe con ${n > 1 ? `1–${n}` : "1"} y hacé click en la escena para pegar.`}
+                </Hint>
+              </div>
+            </>
+          )}
+        </Section>
+        {standsBuilt && (
+          <Section title="Caminar">
+            <Hint>{touch ? "Con el joystick de abajo." : "Con WASD o las flechas."}</Hint>
+            {/* herramientas para revisar la marcha: publicadas no aparecen */}
+            {DEV && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-2xl border border-dashed border-neutral-900/20 p-1">
+                <Button icon={<IconWalk />} active={autoWalk} onClick={() => setAutoWalk((a) => !a)}>
+                  Paseo solo
+                </Button>
+                <Button active={feetDebug} onClick={() => setFeetDebug((d) => !d)}>
+                  Pies
+                </Button>
+                <span className="px-1 text-[10px] leading-tight text-neutral-500">solo en desarrollo</span>
+              </div>
+            )}
+          </Section>
+        )}
+        <div className="grid gap-1.5">
+          {canMoveBuilt && (
+            <Button icon={<IconStats />} active={statsOpen} onClick={toggleStats}>
+              Estadísticas
+            </Button>
+          )}
+          {soundButton}
+          {!standsBuilt && (
+            <Button primary icon={<IconDesign />} onClick={goDesign}>
+              Ir a Diseño
+            </Button>
+          )}
+        </div>
+      </>
+    );
+    rail = (
+      <>
+        {freeMoves.map((m, i) => (
+          <button
+            key={i}
+            type="button"
+            onClick={() => setSelectedMove(i)}
+            aria-pressed={i === selected}
+            aria-label={`${m.label} (${i + 1})`}
+            title={`${m.label} (${i + 1})`}
+            className={`flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl leading-none transition-colors ${
+              i === selected ? "bg-neutral-900 text-white shadow" : "text-neutral-800 hover:bg-white/80"
+            }`}
+          >
+            <span className="text-base font-bold">{i + 1}</span>
+            <span className="text-[9px]">{SHORT_MOVE[m.kind]}</span>
+          </button>
+        ))}
+        {n > 0 && <Divider />}
+        {DEV && standsBuilt && (
+          <IconButton label="Paseo solo" toggle active={autoWalk} onClick={() => setAutoWalk((a) => !a)}>
+            <IconWalk />
+          </IconButton>
+        )}
+        {soundIcon}
+      </>
+    );
+  } else if (mode === "pelear") {
+    panel = (
+      <>
+        <Section title="Tu luchador">
+          <p className="truncate font-semibold text-neutral-900">{displayName(built)}</p>
+          <Hint>{notStanding ?? describeFighter(builtAnatomy)}</Hint>
+        </Section>
+        <div className="grid gap-1.5">
+          {canFightBuilt ? (
+            <Button icon={<IconDice />} onClick={() => restartFight({ rival: true })}>
+              Otro rival
+            </Button>
+          ) : (
+            <Button primary icon={<IconDesign />} onClick={goDesign}>
+              Ir a Diseño
+            </Button>
+          )}
+          {soundButton}
+        </div>
+      </>
+    );
+    rail = (
+      <>
+        {canFightBuilt && (
+          <IconButton label="Otro rival" onClick={() => restartFight({ rival: true })}>
+            <IconDice />
+          </IconButton>
+        )}
+        {soundIcon}
+      </>
+    );
+  } else if (mode === "anatomia") {
+    panel = (
+      <>
+        <Hint>
+          Lo que el análisis deduce de la forma: miembros por color, rodillas, huesos, torso, cabeza, centro de masa y
+          apoyos. Sirve para revisar por qué un muñeco camina, salta o se cae, y qué golpes tiene.
+        </Hint>
+        <Section title="Muñeco">
+          <div className="grid gap-1">
+            <Button
+              active={anatomyOwn}
+              disabled={built.parts.length === 0}
+              onClick={() => setPresetIndex(-1)}
+              className="justify-start"
+            >
+              {displayName(built)} (el tuyo)
+            </Button>
+            {PRESETS.map((preset, i) => (
+              <Button key={preset.name} active={!anatomyOwn && i === sample} onClick={() => setPresetIndex(i)} className="justify-start">
+                {preset.name}
+              </Button>
+            ))}
+          </div>
+        </Section>
+        <div className="grid gap-1.5">
+          {!anatomyOwn && <Button onClick={() => setBatch((b) => b + 1)}>Otra tanda</Button>}
+          <Button active={overlay} onClick={() => setOverlay((o) => !o)}>
+            Esqueleto
+          </Button>
+        </div>
+      </>
+    );
+  } else {
+    panel = (
+      <div className="grid gap-1.5">
+        <Button onClick={() => setBatch((b) => b + 1)}>Otra tanda</Button>
+        <Button active={labels} onClick={() => setLabels((l) => !l)}>
+          Nombres
+        </Button>
+      </div>
+    );
+  }
+
+  // estadísticas a pedido (en Anatomía, siempre: es la vista para revisarlas)
+  const stats =
+    mode === "anatomia"
+      ? { design, anatomy, closable: false }
+      : statsOpen && ((mode === "diseno" && built.parts.length > 0) || (mode === "libre" && canMoveBuilt))
+        ? { design: built, anatomy: builtAnatomy, closable: true }
+        : null;
 
   return (
-    <div
-      className="relative w-full h-full flex-1"
-      style={{ background: BACKGROUND }}
-    >
+    <div className="relative h-full w-full flex-1" style={{ background: BACKGROUND }}>
       <title>chizitos-builder | *.lab /rnz0_</title>
       <meta name="description" content={DESCRIPTION} />
       <meta property="og:title" content="*.lab /rnz0_" />
       <meta property="og:description" content={DESCRIPTION} />
       <meta property="og:type" content="website" />
 
-      <div className="absolute h-svh w-svw">
+      {/* debajo de la franja de la navegación (el py-10 de LabLayout) hasta el borde de abajo, sin desbordar */}
+      <div className="fixed inset-x-0 top-10 bottom-0 overflow-hidden">
         <Canvas
           shadows="percentage"
           dpr={[1, 1.5]}
           camera={{ position: [1.9, 1.5, 4.7], fov: 28, near: 0.05, far: 60 }}
           gl={{ antialias: false, powerPreference: "high-performance" }}
-          className="w-full h-full"
+          className="h-full w-full"
           style={{ touchAction: "none" }}
         >
           <LookDevStage
@@ -402,208 +676,146 @@ export default function ChizitosBuilder() {
         <div
           className="pointer-events-none absolute inset-0"
           style={{
-            background:
-              "radial-gradient(ellipse at center, transparent 50%, rgba(40,25,10,0.14) 100%)",
+            background: "radial-gradient(ellipse at center, transparent 50%, rgba(40,25,10,0.14) 100%)",
           }}
         />
 
         {SHOW_FPS && (
           <p
             ref={fpsRef}
-            className="pointer-events-none absolute top-3 left-3 z-20 rounded-lg bg-white/70 px-2 py-1 font-mono text-[11px] leading-tight whitespace-pre-line text-neutral-700 tabular-nums backdrop-blur-sm data-[level=bien]:text-emerald-800 data-[level=mal]:text-red-700 data-[level=regular]:text-amber-800"
+            className="pointer-events-none absolute right-2 bottom-2 z-20 rounded-lg bg-white/70 px-2 py-1 font-mono text-[11px] leading-tight whitespace-pre-line text-neutral-700 tabular-nums backdrop-blur-sm data-[level=bien]:text-emerald-800 data-[level=mal]:text-red-700 data-[level=regular]:text-amber-800"
           />
         )}
 
         {!ready && (
           <div className="absolute inset-0 flex items-center justify-center">
-            <span className="animate-pulse text-sm font-medium tracking-wide text-neutral-700">
-              Abriendo la bolsa…
-            </span>
+            <span className="animate-pulse text-sm font-medium tracking-wide text-neutral-700">Abriendo la bolsa…</span>
           </div>
         )}
 
         {ready && (
-          <div className="absolute top-16 left-1/2 z-10 flex -translate-x-1/2 gap-1 rounded-full bg-white/40 p-1 backdrop-blur-sm">
-            {MODES.map((m) => (
-              <Toggle
-                key={m.id}
-                active={mode === m.id}
-                onClick={() => {
-                  setMode(m.id);
-                  setTesting(false);
-                  if (m.id === "pelear") restartFight({ full: true });
-                }}
-              >
-                {m.label}
-              </Toggle>
-            ))}
-          </div>
-        )}
-
-        {ready && mode === "pelear" && fightSetup && (
           <>
-            <FightHud
-              names={fightSetup.names}
-              subtitles={fightSubtitles}
-              intro={fightHud.intro}
-              health={fightHud.health}
-              callout={fightHud.callout}
-              result={fightHud.result}
-              onRematch={() => restartFight()}
-              onNewRival={() => restartFight({ rival: true })}
-            />
-            <div className="pointer-events-none absolute inset-x-0 bottom-16 z-10 flex flex-col items-center gap-2 [&>*]:pointer-events-auto">
-              <div className="flex flex-wrap justify-center gap-2">
-                <Toggle
-                  active={fightingBuilt}
-                  onClick={() => restartFight({ fighter: "armado" })}
+            {mode === "pelear" && fightSetup && (
+              <FightHud
+                names={fightSetup.names}
+                subtitles={fightSubtitles}
+                intro={fightHud.intro}
+                health={fightHud.health}
+                callout={fightHud.callout}
+                result={fightHud.result}
+                onRematch={() => restartFight()}
+                onNewRival={() => restartFight({ rival: true })}
+              />
+            )}
+
+            {mode === "pelear" && notStanding && (
+              <Notice onDesign={goDesign}>
+                <p>{notStanding} Para pelear tiene que ser estable.</p>
+              </Notice>
+            )}
+            {mode === "libre" && !canMoveBuilt && (
+              <Notice onDesign={goDesign}>
+                <p>Todavía no armaste un muñeco.</p>
+              </Notice>
+            )}
+
+            {/* Diseño: ayuda o por qué no se puede poner la pieza */}
+            {mode === "diseno" && status && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center pr-3 pl-[4.5rem] md:bottom-5 md:px-4">
+                <p
+                  className={`max-w-xl rounded-2xl px-3 py-1.5 text-center text-xs backdrop-blur-sm md:text-sm ${
+                    status.error ? "bg-red-600/90 text-white" : "bg-white/75 text-neutral-800"
+                  }`}
                 >
-                  {canFightBuilt
-                    ? "Mi muñeco"
-                    : built.parts.length === 0
-                      ? "Mi muñeco (vacío)"
-                      : "Mi muñeco (no se para)"}
-                </Toggle>
-                {PRESETS.map((preset, i) => (
-                  <Toggle
-                    key={preset.name}
-                    active={!fightingBuilt && i === (typeof fighterChoice === "number" ? fighterChoice : 0)}
-                    onClick={() => restartFight({ fighter: i })}
+                  {status.text}
+                </p>
+              </div>
+            )}
+
+            {/* el resultado de la prueba, después de ver cómo cae y vuelca */}
+            {mode === "libre" && canMoveBuilt && !standsBuilt && (
+              <Delayed ms={(FALL_TIME + TIP_TIME) * 1000 + 250}>
+                <div className="absolute inset-x-0 bottom-3 z-10 flex justify-center pr-3 pl-[4.5rem] md:bottom-5 md:px-4">
+                  <div className="flex flex-col items-center gap-2 rounded-2xl bg-white/85 p-3 text-center text-sm text-neutral-800 shadow-lg backdrop-blur-md sm:flex-row sm:gap-3 sm:py-2 sm:pr-2 sm:pl-4">
+                    <p>
+                      <span className="font-semibold">Tu muñeco es inestable.</span> Para moverlo y pelear tiene que mantener el equilibrio.
+                    </p>
+                    <Button primary icon={<IconDesign />} onClick={goDesign}>
+                      Ir a Diseño
+                    </Button>
+                  </div>
+                </div>
+              </Delayed>
+            )}
+
+            {/* Modo libre: el golpe elegido (con mouse) o los controles táctiles */}
+            {mode === "libre" && standsBuilt && freeMoves.length > 0 && !touch && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-5 z-10 flex justify-center px-4">
+                <p className="rounded-2xl bg-white/75 px-3 py-1.5 text-sm text-neutral-800 backdrop-blur-sm">
+                  <span className="font-semibold">{freeMoves[selected].label}</span> · click para pegar · WASD para caminar
+                </p>
+              </div>
+            )}
+            {mode === "libre" && standsBuilt && touch && (
+              <>
+                <div className="absolute bottom-6 left-4 z-10">
+                  <TouchStick onChange={(forward, turn) => player.setStick(forward, turn)} />
+                </div>
+                {freeMoves.length > 0 && (
+                  <button
+                    type="button"
+                    onPointerDown={strike}
+                    className="absolute right-5 bottom-8 z-10 flex h-20 w-20 touch-none flex-col items-center justify-center rounded-full bg-neutral-900/85 text-white shadow-lg transition-transform select-none active:scale-95"
                   >
-                    {preset.name}
-                  </Toggle>
-                ))}
+                    <span className="text-sm font-bold">¡Pegar!</span>
+                    <span className="max-w-16 truncate text-[10px] opacity-80">{freeMoves[selected].label}</span>
+                  </button>
+                )}
+              </>
+            )}
+
+            {hasSound && (
+              <div className="absolute top-3 right-3 z-20 hidden rounded-2xl bg-white/60 p-1 shadow-sm backdrop-blur-md md:block">
+                <IconButton label={soundOn ? "Silenciar" : "Activar el sonido"} onClick={toggleSound}>
+                  {soundOn ? <IconSoundOn /> : <IconSoundOff />}
+                </IconButton>
               </div>
-              <div className="flex flex-wrap justify-center gap-2">
-                <Toggle active onClick={() => restartFight({ rival: true })}>
-                  Otro rival
-                </Toggle>
-                <Toggle
-                  active={soundOn}
-                  onClick={() => {
-                    fightSound.setMuted(soundOn);
-                    setSoundOn(!soundOn);
-                  }}
-                >
-                  {soundOn ? "Sonido" : "Sin sonido"}
-                </Toggle>
+            )}
+
+            {stats && (
+              // celulares: abajo, al lado del riel; desktop: arriba a la derecha (debajo del sonido si está)
+              <div
+                className={`absolute right-2 bottom-2 left-[4.5rem] z-20 flex max-h-[55%] md:right-3 md:bottom-auto md:left-auto md:w-72 ${
+                  hasSound ? "md:top-[4.5rem] md:max-h-[calc(100%-5.5rem)]" : "md:top-3 md:max-h-[calc(100%-1.5rem)]"
+                }`}
+              >
+                <AnatomyPanel
+                  design={stats.design}
+                  anatomy={stats.anatomy}
+                  onClose={stats.closable ? () => setStatsOpen(false) : undefined}
+                />
               </div>
-            </div>
+            )}
+
+            <Sidebar
+              open={sidebarOpen}
+              onOpenChange={setSidebarOpen}
+              overlay={small}
+              header={
+                <div className="space-y-1.5">
+                  <ModeSelector
+                    mode={mode}
+                    onMode={changeMode}
+                    disabled={canFightBuilt ? undefined : { pelear: `${notStanding} Para pelear tiene que ser estable.` }}
+                  />
+                  {!canFightBuilt && <Hint>Pelear se habilita cuando tu muñeco es estable.</Hint>}
+                </div>
+              }
+              rail={rail}
+            >
+              {panel}
+            </Sidebar>
           </>
-        )}
-
-        {ready && mode !== "piezas" && mode !== "pelear" && (
-          <div className="absolute top-16 right-4 z-10">
-            {mode === "armar" ? (
-              built.parts.length > 0 && (
-                <AnatomyPanel design={built} anatomy={builtAnatomy} />
-              )
-            ) : mode === "mover" ? (
-              <AnatomyPanel design={moverDesign} anatomy={moverAnatomy} />
-            ) : (
-              <AnatomyPanel design={design} anatomy={anatomy} />
-            )}
-          </div>
-        )}
-
-        {ready && mode === "armar" && (
-          // el contenedor del Canvas empieza debajo de la barra de navegación: margen extra abajo
-          <div className="pointer-events-none absolute inset-x-0 bottom-16 z-10 flex justify-center [&>*]:pointer-events-auto">
-            <BuilderToolbar
-              tool={tool}
-              onTool={setTool}
-              symmetry={symmetry}
-              onSymmetry={() => setSymmetry((s) => !s)}
-              onRotate={rotate}
-              canUndo={history.past.length > 0}
-              canRedo={history.future.length > 0}
-              onUndo={() => dispatch({ type: "undo" })}
-              onRedo={() => dispatch({ type: "redo" })}
-              onClear={() => {
-                dispatch({ type: "set", design: EMPTY_DESIGN });
-                setTesting(false);
-              }}
-              onPreset={loadPreset}
-              testing={testing}
-              canTest={builtAnatomy.torso !== null}
-              onTest={() => setTesting((t) => !t)}
-              counts={counts}
-              status={status}
-            />
-          </div>
-        )}
-
-        {ready && mode === "mover" && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-16 z-10 flex flex-col items-center gap-2 [&>*]:pointer-events-auto">
-            <p className="rounded-full bg-white/70 px-3 py-1 text-sm text-neutral-800 backdrop-blur-sm">
-              {moverAnatomy.balance === "se cae"
-                ? "Este muñeco no se para: armalo de nuevo."
-                : `${STANCE_HINT[moverAnatomy.stance]} · WASD o flechas para moverlo`}
-            </p>
-            <div className="flex flex-wrap justify-center gap-2">
-              <Toggle
-                active={movingBuilt}
-                onClick={() => setMoverSource("armado")}
-              >
-                {canMoveBuilt ? "Mi muñeco" : "Mi muñeco (vacío)"}
-              </Toggle>
-              {PRESETS.map((preset, i) => (
-                <Toggle
-                  key={preset.name}
-                  active={!movingBuilt && i === presetIndex}
-                  onClick={() => {
-                    setMoverSource("muestra");
-                    setPresetIndex(i);
-                  }}
-                >
-                  {preset.name}
-                </Toggle>
-              ))}
-            </div>
-            <div className="flex flex-wrap justify-center gap-2">
-              <Toggle active={autoWalk} onClick={() => setAutoWalk((a) => !a)}>
-                Paseo
-              </Toggle>
-              <Toggle
-                active={feetDebug}
-                onClick={() => setFeetDebug((d) => !d)}
-              >
-                Pies
-              </Toggle>
-            </div>
-          </div>
-        )}
-
-        {ready && (mode === "anatomia" || mode === "piezas") && (
-          <div className="absolute bottom-12 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-2">
-            {mode === "anatomia" && (
-              <div className="flex flex-wrap justify-center gap-2">
-                {PRESETS.map((preset, i) => (
-                  <Toggle
-                    key={preset.name}
-                    active={i === presetIndex}
-                    onClick={() => setPresetIndex(i)}
-                  >
-                    {preset.name}
-                  </Toggle>
-                ))}
-              </div>
-            )}
-            <div className="flex flex-wrap justify-center gap-2">
-              <Toggle active onClick={() => setBatch((b) => b + 1)}>
-                Otra tanda
-              </Toggle>
-              {mode === "piezas" ? (
-                <Toggle active={labels} onClick={() => setLabels((l) => !l)}>
-                  Nombres
-                </Toggle>
-              ) : (
-                <Toggle active={overlay} onClick={() => setOverlay((o) => !o)}>
-                  Esqueleto
-                </Toggle>
-              )}
-            </div>
-          </div>
         )}
       </div>
     </div>

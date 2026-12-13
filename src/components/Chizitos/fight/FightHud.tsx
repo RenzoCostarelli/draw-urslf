@@ -35,8 +35,8 @@ const COLORS = ["#f2b632", "#e8664f"];
 function HealthBar({ name, value, side }: { name: string; value: number; side: 0 | 1 }) {
   const right = side === 1;
   return (
-    <div className={`flex w-56 flex-col gap-1 ${right ? "items-end" : "items-start"}`}>
-      <span className="truncate text-sm font-semibold text-neutral-900 drop-shadow-[0_1px_0_rgba(255,255,255,0.6)]">
+    <div className={`flex min-w-0 max-w-56 flex-1 flex-col gap-1 ${right ? "items-end" : "items-start"}`}>
+      <span className="max-w-full truncate text-xs font-semibold text-neutral-900 drop-shadow-[0_1px_0_rgba(255,255,255,0.6)] sm:text-sm">
         {name}
       </span>
       <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/60 shadow-inner backdrop-blur-sm">
@@ -54,11 +54,11 @@ function IntroCard({ name, subtitle, side, cardRef }: { name: string; subtitle: 
   return (
     <div
       ref={cardRef}
-      className={`flex max-w-72 flex-col rounded-2xl bg-white/85 px-5 py-3 opacity-0 shadow-lg backdrop-blur-md ${side === 1 ? "items-end text-right" : "items-start"}`}
+      className={`flex max-w-[42%] min-w-0 flex-col rounded-2xl bg-white/85 px-3 py-2 opacity-0 shadow-lg backdrop-blur-md sm:max-w-72 sm:px-5 sm:py-3 ${side === 1 ? "items-end text-right" : "items-start"}`}
       style={{ borderBottom: `4px solid ${COLORS[side]}` }}
     >
-      <span className="text-2xl font-black tracking-tight text-neutral-900">{name}</span>
-      <span className="text-sm text-neutral-600">{subtitle}</span>
+      <span className="max-w-full truncate text-lg font-black tracking-tight text-neutral-900 sm:text-2xl">{name}</span>
+      <span className="text-xs text-neutral-600 sm:text-sm">{subtitle}</span>
     </div>
   );
 }
@@ -132,18 +132,22 @@ export default function FightHud({ names, subtitles, health, callout, result, in
 
   return (
     <>
-      <div ref={bars} className="pointer-events-none absolute inset-x-0 top-32 z-10 flex justify-center gap-10 px-4 opacity-0">
+      {/* en celulares deja lugar al riel de la izquierda */}
+      <div
+        ref={bars}
+        className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center gap-3 pr-3 pl-[4.5rem] opacity-0 sm:top-6 sm:gap-10 sm:px-4"
+      >
         <HealthBar name={names[0]} value={health[0]} side={0} />
         <span className="self-end pb-0.5 text-xs font-bold tracking-widest text-neutral-800/70">VS</span>
         <HealthBar name={names[1]} value={health[1]} side={1} />
       </div>
 
       {/* Presentación */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-44 z-10 flex items-center justify-center gap-6 px-6">
+      <div className="pointer-events-none absolute inset-x-0 bottom-10 z-10 flex items-center justify-center gap-2 px-3 sm:bottom-16 sm:gap-6 sm:px-6">
         <IntroCard name={names[0]} subtitle={subtitles[0]} side={0} cardRef={left} />
         <span
           ref={vs}
-          className="text-6xl font-black tracking-tighter text-white opacity-0 drop-shadow-[0_3px_8px_rgba(60,30,0,0.5)]"
+          className="text-4xl font-black tracking-tighter text-white opacity-0 drop-shadow-[0_3px_8px_rgba(60,30,0,0.5)] sm:text-6xl"
         >
           VS
         </span>
@@ -151,12 +155,12 @@ export default function FightHud({ names, subtitles, health, callout, result, in
       </div>
 
       {callout && (
-        <div className="pointer-events-none absolute inset-x-0 top-[38%] z-10 flex justify-center">
+        <div className="pointer-events-none absolute inset-x-0 top-[38%] z-10 flex justify-center px-4">
           <p
             key={callout.key}
             ref={calloutRef}
-            className={`font-black tracking-tight text-white opacity-0 drop-shadow-[0_2px_6px_rgba(60,30,0,0.45)] ${
-              callout.big ? "text-6xl" : "text-3xl"
+            className={`text-center font-black tracking-tight text-white opacity-0 drop-shadow-[0_2px_6px_rgba(60,30,0,0.45)] ${
+              callout.big ? "text-5xl sm:text-6xl" : "text-2xl sm:text-3xl"
             }`}
           >
             {callout.text}
@@ -166,12 +170,12 @@ export default function FightHud({ names, subtitles, health, callout, result, in
 
       {result && (
         // arriba, debajo de la vida: no tapa lo que quedó sobre el plato
-        <div className="absolute inset-x-0 top-48 z-10 flex justify-center">
+        <div className="absolute inset-x-0 top-20 z-10 flex justify-center pr-3 pl-[4.5rem] sm:top-24 sm:px-4">
           <div
             ref={resultRef}
-            className="flex items-center gap-4 rounded-2xl bg-white/85 py-2.5 pr-2.5 pl-5 opacity-0 shadow-lg backdrop-blur-md"
+            className="flex flex-col items-center gap-2 rounded-2xl bg-white/85 p-3 text-center opacity-0 shadow-lg backdrop-blur-md sm:flex-row sm:gap-4 sm:py-2.5 sm:pr-2.5 sm:pl-5 sm:text-left"
           >
-            <p className="text-lg font-semibold text-neutral-900">
+            <p className="text-base font-semibold text-neutral-900 sm:text-lg">
               {result.winner === null ? "Empate" : `Ganó ${names[result.winner]}`}
               <span className="font-normal text-neutral-600"> · {result.winner === null ? "por puntos" : REASON[result.reason]}</span>
             </p>

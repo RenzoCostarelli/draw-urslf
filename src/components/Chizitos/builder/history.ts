@@ -10,6 +10,7 @@ export interface History {
 
 export type HistoryAction =
   | { type: "set"; design: DollDesign }
+  | { type: "rename"; name: string }
   | { type: "undo" }
   | { type: "redo" };
 
@@ -20,6 +21,11 @@ export function historyReducer(state: History, action: HistoryAction): History {
     case "set":
       if (action.design === state.present) return state;
       return { past: [...state.past, state.present].slice(-LIMIT), present: action.design, future: [] };
+    case "rename": {
+      // el nombre no es un paso del historial: deshacer una pieza no lo cambia
+      const rename = (d: DollDesign) => (d.name === action.name ? d : { ...d, name: action.name });
+      return { past: state.past.map(rename), present: rename(state.present), future: state.future.map(rename) };
+    }
     case "undo": {
       const previous = state.past[state.past.length - 1];
       if (!previous) return state;
@@ -35,7 +41,36 @@ export function historyReducer(state: History, action: HistoryAction): History {
 
 const STORAGE_KEY = "chizitos-builder:design:v1";
 
-export const EMPTY_DESIGN: DollDesign = { version: 1, name: "Mi muñeco", parts: [] };
+/** Nombres para los muñecos nuevos (el usuario los cambia en Diseño). */
+const NAMES = [
+  "Crocante",
+  "Don Chizo",
+  "Palitroque",
+  "Migajón",
+  "Maicito",
+  "La Maza",
+  "Sr. Crujiente",
+  "Chizitín",
+  "Copetín",
+  "Doña Espuma",
+  "El Quebrado",
+  "Torre de Maíz",
+  "Palito Pérez",
+  "Crunchón",
+];
+
+export function randomName(avoid?: string) {
+  const options = NAMES.filter((n) => n !== avoid);
+  return options[Math.floor(Math.random() * options.length)];
+}
+
+/** Un muñeco vacío con un nombre al azar. */
+export function emptyDesign(name = randomName()): DollDesign {
+  return { version: 1, name, parts: [] };
+}
+
+/** Nombre para mostrar (un diseño con el nombre borrado). */
+export const displayName = (design: DollDesign) => design.name.trim() || "Sin nombre";
 
 /**
  * Pone al día un diseño guardado con un catálogo anterior: el chizito normal
@@ -54,16 +89,16 @@ function migrate(design: DollDesign): DollDesign {
   return { ...design, parts };
 }
 
-/** Diseño guardado en este navegador (o vacío si no hay o no se puede leer). */
+/** Diseño guardado en este navegador (o uno vacío si no hay o no se puede leer). */
 export function loadSavedDesign(): DollDesign {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return EMPTY_DESIGN;
+    if (!raw) return emptyDesign();
     const parsed = JSON.parse(raw) as DollDesign;
-    if (parsed?.version !== 1 || !Array.isArray(parsed.parts)) return EMPTY_DESIGN;
-    return migrate(parsed);
+    if (parsed?.version !== 1 || !Array.isArray(parsed.parts)) return emptyDesign();
+    return migrate({ ...parsed, name: typeof parsed.name === "string" ? parsed.name : randomName() });
   } catch {
-    return EMPTY_DESIGN;
+    return emptyDesign();
   }
 }
 

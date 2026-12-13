@@ -1,15 +1,15 @@
 import { Line } from "@react-three/drei";
-import { useFrame, type ThreeEvent } from "@react-three/fiber";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { ThreeEvent } from "@react-three/fiber";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import { PLATE_FLOOR_Y } from "../geometry/plateGeometry";
 import { analyze, type Anatomy } from "../model/anatomy";
 import type { ChizitoTypeId, PalitoTypeId } from "../model/catalog";
 import type { DollDesign, Part } from "../model/design";
 import { chizitoCapsule } from "../model/shapes";
-import { fallPlan } from "../rig/fall";
 import Doll, { Piece } from "../pieces/Doll";
 import { findPartId } from "../pieces/raycast";
+import { isTouchDevice } from "../ui/media";
 import {
   ORIENTATION_NAMES,
   surfaceAnchor,
@@ -43,7 +43,6 @@ interface BuilderSceneProps {
   tool: BuilderTool;
   orientation: Orientation;
   symmetry: boolean;
-  testing: boolean;
   onChange: (design: DollDesign) => void;
   onStatus: (status: BuilderStatus) => void;
 }
@@ -67,7 +66,6 @@ export default function BuilderScene({
   tool,
   orientation,
   symmetry,
-  testing,
   onChange,
   onStatus,
 }: BuilderSceneProps) {
@@ -113,30 +111,29 @@ export default function BuilderScene({
 
   // ---------- Mensaje de ayuda ----------
   const status = useMemo<BuilderStatus>(() => {
-    if (testing) {
-      const verdict = { estable: "Se para solo.", dinámico: "Se sostiene haciendo equilibrio.", "se cae": "Se cae." };
-      return { text: verdict[anatomy.balance], error: anatomy.balance === "se cae" };
-    }
     if (problem) return { text: problem, error: true };
+    // en pantallas táctiles no hay R ni mouse que pase por encima
+    const touch = isTouchDevice();
+    const turn = touch ? "Girar" : "R";
     if (design.parts.length === 0) {
       return tool.kind === "chizito"
-        ? { text: `Hacé click para poner el cuerpo · R: ${ORIENTATION_NAMES.torso[orientation]}`, error: false }
+        ? { text: `${touch ? "Tocá" : "Hacé click"} para poner el cuerpo · ${turn}: ${ORIENTATION_NAMES.torso[orientation]}`, error: false }
         : { text: "Empezá por un chizito: va a ser el cuerpo.", error: false };
     }
-    if (tool.kind === "borrar") return { text: "Click en una pieza para sacarla.", error: false };
+    if (tool.kind === "borrar") return { text: `${touch ? "Tocá" : "Click en"} una pieza para sacarla.`, error: false };
     if (tool.kind === "palito") {
       return {
         text:
-          `Pasá por un chizito y hacé click para clavar el palito · R: ${ORIENTATION_NAMES.palito[orientation]}` +
+          `${touch ? "Tocá un chizito" : "Pasá por un chizito y hacé click"} para clavar el palito · ${turn}: ${ORIENTATION_NAMES.palito[orientation]}` +
           (orientation === 1 ? " (más al centro del chizito, más juntas)" : ""),
         error: false,
       };
     }
     return {
-      text: `Pasá por la punta libre de un palito para ensartar el chizito · R: ${ORIENTATION_NAMES.ensartado[orientation]}`,
+      text: `${touch ? "Tocá" : "Pasá por"} la punta libre de un palito para ensartar el chizito · ${turn}: ${ORIENTATION_NAMES.ensartado[orientation]}`,
       error: false,
     };
-  }, [testing, anatomy.balance, problem, design.parts.length, tool.kind, orientation]);
+  }, [problem, design.parts.length, tool.kind, orientation]);
   useEffect(() => onStatus(status), [status, onStatus]);
 
   // ---------- Mouse sobre el muñeco ----------
@@ -165,7 +162,10 @@ export default function BuilderScene({
     },
     [design, tool, origin],
   );
-  const handleOut = useCallback(() => setHover(null), []);
+  // con el dedo, el navegador avisa que salió antes del click: el fantasma se queda hasta el próximo toque
+  const handleOut = useCallback((e: ThreeEvent<PointerEvent>) => {
+    if (e.nativeEvent.pointerType !== "touch") setHover(null);
+  }, []);
 
   const commit = useCallback(() => {
     if (!drafts.length || problem) return;
@@ -222,20 +222,17 @@ export default function BuilderScene({
   const hovered = hover?.kind === "part" ? design.parts.find((p) => p.id === hover.partId) : null;
   const hoveredMirror = hovered && symmetry ? findMirror(design, hovered) : null;
 
-  if (testing) {
-    return (
-      <group position={ORIGIN}>
-        <DropTest anatomy={anatomy} design={design}>
-          <Doll design={design} />
-        </DropTest>
-      </group>
-    );
-  }
-
   return (
     <>
       <group position={origin}>
-        <Doll design={design} onPointerMove={handleMove} onPointerOut={handleOut} onClick={handleClick} />
+        {/* al apoyar el dedo también: un toque no pasa por encima antes del click */}
+        <Doll
+          design={design}
+          onPointerMove={handleMove}
+          onPointerDown={handleMove}
+          onPointerOut={handleOut}
+          onClick={handleClick}
+        />
 
         {ghosts.map((g) => (
           <Piece key={g.id} part={g} material={problem ? materials.invalid : materials.ghost} ghost />
@@ -295,50 +292,3 @@ function FrontArrow() {
   );
 }
 
-// ---------- Prueba: el muñeco cae al plato ----------
-
-const FALL_TIME = 0.55;
-const TIP_TIME = 0.7;
-
-function easeOutBounce(x: number) {
-  const n1 = 7.5625;
-  const d1 = 2.75;
-  if (x < 1 / d1) return n1 * x * x;
-  if (x < 2 / d1) return n1 * (x -= 1.5 / d1) * x + 0.75;
-  if (x < 2.5 / d1) return n1 * (x -= 2.25 / d1) * x + 0.9375;
-  return n1 * (x -= 2.625 / d1) * x + 0.984375;
-}
-
-function DropTest({ anatomy, design, children }: { anatomy: Anatomy; design: DollDesign; children: ReactNode }) {
-  const plan = useMemo(() => fallPlan(anatomy, design), [anatomy, design]);
-  const group = useRef<THREE.Group>(null);
-  const start = useRef<number | null>(null);
-  const swayAxis = useMemo(() => new THREE.Vector3(0, 0, 1), []);
-
-  useFrame((state) => {
-    const g = group.current;
-    if (!g) return;
-    start.current ??= state.clock.elapsedTime;
-    const t = state.clock.elapsedTime - start.current;
-    const k = Math.min(t / FALL_TIME, 1);
-    const fall = plan.drop < 0 ? easeOutBounce(k) : 1 - (1 - k) ** 3;
-    g.position.set(plan.pivot.x, plan.pivot.y + plan.drop * fall, plan.pivot.z);
-    if (plan.tips && t > FALL_TIME) {
-      const u = Math.min((t - FALL_TIME) / TIP_TIME, 1);
-      const settle = t - FALL_TIME - TIP_TIME;
-      // cae acelerando y rebota un poco al tocar el plato
-      const angle = u < 1 ? plan.tipAngle * u * u : plan.tipAngle - 0.04 * Math.sin(settle * 18) * Math.exp(-settle * 5);
-      g.quaternion.setFromAxisAngle(plan.tipAxis, angle);
-    } else if (plan.sways) {
-      g.quaternion.setFromAxisAngle(swayAxis, 0.05 * Math.sin(t * 7) * Math.exp(-t * 0.9));
-    } else {
-      g.quaternion.identity();
-    }
-  });
-
-  return (
-    <group ref={group} position={plan.pivot}>
-      <group position={plan.pivot.clone().negate()}>{children}</group>
-    </group>
-  );
-}

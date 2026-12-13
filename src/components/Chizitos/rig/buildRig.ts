@@ -97,6 +97,25 @@ function exitPoint(palito: PalitoPart, from: ChizitoPart) {
   return ordered[ordered.length - 1].clone();
 }
 
+/** Cuánto se hunde el pivote desde la salida, camino a la punta clavada (fracción de lo clavado). */
+const PIVOT_DEPTH = 0.5;
+
+/**
+ * Pivote de un palito clavado en `host`: un poco adentro de donde sale (`exit`),
+ * camino a la punta clavada. Si girara justo en la salida, la parte clavada
+ * asomaría del otro lado del agujero (un subibaja); si girara en la punta, el
+ * agujero se correría mucho sobre la superficie. Un palito que atraviesa el
+ * chizito (ninguna punta adentro) gira en la salida.
+ */
+function pivotIn(palito: PalitoPart, host: ChizitoPart, exit: THREE.Vector3) {
+  const { points } = palitoAxis(palito);
+  const capsule = chizitoCapsule(host);
+  const ends = [points[0], points[points.length - 1]].filter((p) => insideCapsule(p, capsule, 0.005));
+  if (!ends.length) return exit.clone();
+  const inner = ends.reduce((best, p) => (p.distanceTo(exit) < best.distanceTo(exit) ? p : best));
+  return exit.clone().lerp(inner, PIVOT_DEPTH);
+}
+
 export function buildRig(design: DollDesign, anatomy: Anatomy): Rig {
   const com = new THREE.Vector3(...anatomy.centerOfMass);
   const center = new THREE.Vector3(com.x, anatomy.groundY, com.z);
@@ -155,7 +174,8 @@ export function buildRig(design: DollDesign, anatomy: Anatomy): Rig {
 
       if (bone && bone.from === cid) {
         const to = parts.get(bone.to) as ChizitoPart;
-        const pivot = exitPoint(palito, parts.get(cid) as ChizitoPart);
+        const from = parts.get(cid) as ChizitoPart;
+        const pivot = pivotIn(palito, from, exitPoint(palito, from));
         const toward = new THREE.Vector3(...to.position).sub(pivot);
         const child = addSegment({
           id: `bone:${pid}`,
@@ -175,7 +195,7 @@ export function buildRig(design: DollDesign, anatomy: Anatomy): Rig {
         }
       } else if (limbs.length === 1 && limbs[0].root === cid) {
         const limb = limbs[0];
-        const pivot = new THREE.Vector3(...limb.anchor);
+        const pivot = pivotIn(palito, parts.get(cid) as ChizitoPart, new THREE.Vector3(...limb.anchor));
         const toward = new THREE.Vector3(...limb.tip).sub(pivot);
         const child = addSegment({
           id: `limb:${limb.id}`,
@@ -214,7 +234,8 @@ export function buildRig(design: DollDesign, anatomy: Anatomy): Rig {
     const seg = segments.get(`limb:${limb.id}`);
     // solo las patas colgadas del torso se manejan con la marcha
     if (!seg || seg.parent !== "root") continue;
-    const hip = new THREE.Vector3(...limb.anchor);
+    // la cadera es el pivote del segmento: la pata gira donde gira el palito
+    const hip = seg.pivot.clone();
     const restTip = new THREE.Vector3(...limb.tip);
     const palito = parts.get(limb.palito) as PalitoPart;
     legs.push({
@@ -222,7 +243,8 @@ export function buildRig(design: DollDesign, anatomy: Anatomy): Rig {
       hip,
       restTip,
       length: hip.distanceTo(restTip),
-      footHeight: Math.max(restTip.y - anatomy.groundY, 0),
+      // todos los pies van al piso: con una pata apenas más corta, el cuerpo se inclina hasta que apoya
+      footHeight: 0,
       angle: Math.atan2(restTip.z - com.z, restTip.x - com.x),
       knee: limb.knee ? { palito: limb.palito, rest: palito.hinge ?? 0 } : null,
     });

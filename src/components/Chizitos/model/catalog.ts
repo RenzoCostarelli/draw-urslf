@@ -62,7 +62,7 @@ export const CHIZITO_TYPES: Record<ChizitoTypeId, ChizitoType> = {
     name: "Gordo",
     description: "El de la bolsa. Mucha espuma: el cuerpo de casi todos.",
     shape: {
-      radius: 0.11,
+      radius: 0.15,
       halfLength: 0.12,
       bluntness: 2.4,
       bend: 0.05,
@@ -102,26 +102,43 @@ export const CHIZITO_TYPES: Record<ChizitoTypeId, ChizitoType> = {
 };
 
 /** Largo de un chizito fino (4.5 cm): la medida de referencia de los palitos. */
-const CHIZITO_LENGTH = 2 * (CHIZITO_TYPES.fino.shape.radius + CHIZITO_TYPES.fino.shape.halfLength);
+const CHIZITO_LENGTH =
+  2 * (CHIZITO_TYPES.fino.shape.radius + CHIZITO_TYPES.fino.shape.halfLength);
 
 export const PALITO_TYPES: Record<PalitoTypeId, PalitoType> = {
   corto: {
     id: "corto",
     name: "Corto",
-    description: "El de todos los días: una punta de fábrica y la otra quebrada.",
-    shape: { length: CHIZITO_LENGTH * 0.65, radius: 0.028, bend: 0.02, ends: ["redondeada", "partida"] },
+    description:
+      "El de todos los días: una punta de fábrica y la otra quebrada.",
+    shape: {
+      length: CHIZITO_LENGTH * 0.65,
+      radius: 0.028,
+      bend: 0.02,
+      ends: ["redondeada", "partida"],
+    },
   },
   curvo: {
     id: "curvo",
     name: "Curvo",
     description: "Se torció en el horno. Gancho o marcha zamba.",
-    shape: { length: CHIZITO_LENGTH * 0.85, radius: 0.027, bend: 0.5, ends: ["redondeada", "redondeada"] },
+    shape: {
+      length: CHIZITO_LENGTH * 0.85,
+      radius: 0.027,
+      bend: 0.5,
+      ends: ["redondeada", "redondeada"],
+    },
   },
   grueso: {
     id: "grueso",
     name: "Grueso",
     description: "Grisín gordo. Pesado y difícil de romper.",
-    shape: { length: CHIZITO_LENGTH * 0.75, radius: 0.042, bend: 0.03, ends: ["redondeada", "redondeada"] },
+    shape: {
+      length: CHIZITO_LENGTH * 0.75,
+      radius: 0.042,
+      bend: 0.03,
+      ends: ["redondeada", "redondeada"],
+    },
   },
   quebrado: {
     id: "quebrado",
@@ -138,8 +155,15 @@ export const PALITO_TYPES: Record<PalitoTypeId, PalitoType> = {
 };
 
 export const CHIZITO_ORDER: ChizitoTypeId[] = ["gordo", "fino", "corto"];
-export const PALITO_ORDER: PalitoTypeId[] = ["corto", "curvo", "grueso", "quebrado"];
+export const PALITO_ORDER: PalitoTypeId[] = [
+  "corto",
+  "curvo",
+  "grueso",
+  "quebrado",
+];
 
 /** Tipos que cambiaron de nombre o se sacaron del catálogo (2026-12-13): para los diseños guardados. */
-export const RENAMED_CHIZITOS: Record<string, ChizitoTypeId> = { normal: "fino" };
+export const RENAMED_CHIZITOS: Record<string, ChizitoTypeId> = {
+  normal: "fino",
+};
 export const RENAMED_PALITOS: Record<string, PalitoTypeId> = { largo: "corto" };

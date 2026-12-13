@@ -1,135 +1,87 @@
-import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { Fighter } from "../fight/fighter";
+import { WALK_KEYS, type PlayerController } from "../fight/player";
+import { fightSound } from "../fight/sound";
 import { PLATE_FLOOR_Y } from "../geometry/plateGeometry";
 import type { Anatomy } from "../model/anatomy";
-import type { DollDesign } from "../model/design";
-import { Piece } from "../pieces/Doll";
-import { buildRig, type Rig } from "./buildRig";
-import { fallPlan } from "./fall";
-import { DollMotor, type MotorInput } from "./motor";
+import type { DollDesign, Vec3 } from "../model/design";
+import { hashSeed, mulberry32 } from "../model/rng";
+import Doll, { Piece } from "../pieces/Doll";
+import DropTest from "./DropTest";
+import { easeOutBounce, FALL_TIME } from "./fall";
 
 interface MotionSandboxProps {
   design: DollDesign;
   anatomy: Anatomy;
-  /** Pasea solo cuando no se toca el teclado. */
-  autoWalk: boolean;
+  /** Quién lo maneja: teclado, joystick táctil, golpe elegido y click. */
+  player: PlayerController;
   /** Marcas de los pies: apoyados, en el aire y su lugar ideal. */
   debug: boolean;
 }
 
-type GroupMap = RefObject<Map<string, THREE.Group>>;
+/** Si el puntero se movió más que esto entre apretar y soltar, fue para girar la cámara. */
+const CLICK_SLOP = 6;
+/** Altura extra desde la que cae al entrar (u): la prueba se ve aunque ya esté apoyado. */
+const DROP_EXTRA = 0.25;
 
-/** Un segmento del rig y sus hijos: grupos anidados que giran sobre su pivote. */
-function SegmentNode({
-  rig,
-  id,
-  parentPivot,
-  groups,
-  hinges,
-}: {
-  rig: Rig;
-  id: string;
-  parentPivot: THREE.Vector3 | null;
-  groups: GroupMap;
-  hinges: GroupMap;
-}) {
-  const seg = rig.segments.get(id)!;
-  const offset = parentPivot ? seg.pivot.clone().sub(parentPivot) : new THREE.Vector3();
-  return (
-    <group
-      position={offset}
-      ref={(g) => {
-        if (g) groups.current.set(id, g);
-        else groups.current.delete(id);
-      }}
-    >
-      <group position={seg.pivot.clone().negate()}>
-        {seg.parts.map((part) => (
-          <Piece
-            key={part.id}
-            part={part}
-            hingeRef={
-              part.kind === "palito" && part.hinge !== undefined
-                ? (g: THREE.Group | null) => {
-                    if (g) hinges.current.set(part.id, g);
-                    else hinges.current.delete(part.id);
-                  }
-                : undefined
-            }
-          />
-        ))}
+/**
+ * Modo libre. Al entrar, la prueba: el muñeco cae al plato. Si no se para,
+ * vuelca y queda tirado; si se para, rebota y queda en manos del jugador.
+ */
+export default function MotionSandbox(props: MotionSandboxProps) {
+  if (props.anatomy.balance === "se cae") {
+    return (
+      <group position-y={PLATE_FLOOR_Y}>
+        <DropTest anatomy={props.anatomy} design={props.design}>
+          <Doll design={props.design} />
+        </DropTest>
       </group>
-      {seg.children.map((child) => (
-        <SegmentNode key={child} rig={rig} id={child} parentPivot={seg.pivot} groups={groups} hinges={hinges} />
-      ))}
-    </group>
-  );
-}
-
-const KEYS_FORWARD = ["w", "arrowup"];
-const KEYS_BACK = ["s", "arrowdown"];
-const KEYS_LEFT = ["a", "arrowleft"];
-const KEYS_RIGHT = ["d", "arrowright"];
-
-function keyboardInput(keys: Set<string>): MotorInput {
-  const has = (list: string[]) => list.some((k) => keys.has(k));
-  return {
-    forward: (has(KEYS_FORWARD) ? 1 : 0) - (has(KEYS_BACK) ? 1 : 0),
-    turn: (has(KEYS_LEFT) ? 1 : 0) - (has(KEYS_RIGHT) ? 1 : 0),
-  };
-}
-
-/** Paseo automático: elige un punto del plato, va hacia él y elige otro. */
-function wanderInput(motor: DollMotor, state: { target: THREE.Vector3 | null; time: number }): MotorInput {
-  state.time += 1 / 60;
-  const dx = (state.target?.x ?? 0) - motor.position.x;
-  const dz = (state.target?.z ?? 0) - motor.position.z;
-  if (!state.target || Math.hypot(dx, dz) < 0.15 || state.time > 9) {
-    const a = Math.random() * Math.PI * 2;
-    const r = 0.25 + Math.random() * 0.65;
-    state.target = new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r);
-    state.time = 0;
+    );
   }
-  let diff = Math.atan2(dx, dz) - motor.yaw;
-  diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-  return {
-    turn: THREE.MathUtils.clamp(diff * 2.5, -1, 1),
-    forward: Math.abs(diff) < 1 ? 1 : 0.15,
-  };
+  return <PlayableDoll {...props} />;
 }
 
 /**
- * Sandbox de animación: el muñeco sobre el plato, manejado con WASD o flechas,
- * o paseando solo. Toda la pose se aplica por refs en cada frame (sin re-render).
+ * El muñeco manejado por el jugador. Es el mismo `Fighter` de la pelea
+ * (marcha, golpes, resortes) sin rival: los golpes apuntan al frente. Las
+ * piezas se ponen por matriz en cada frame, sin re-render.
  */
-export default function MotionSandbox({ design, anatomy, autoWalk, debug }: MotionSandboxProps) {
-  const rig = useMemo(() => buildRig(design, anatomy), [design, anatomy]);
-  const fall = useMemo(() => (anatomy.balance === "se cae" ? fallPlan(anatomy, design) : null), [anatomy, design]);
-  const motorRef = useRef<DollMotor | null>(null);
-  useEffect(() => {
-    motorRef.current = new DollMotor(rig, fall);
-  }, [rig, fall]);
+function PlayableDoll({ design, anatomy, player, debug }: MotionSandboxProps) {
+  const fighter = useMemo(() => {
+    const rng = mulberry32(hashSeed("libre", design.parts.length));
+    const f = new Fighter(0, design.name, design, { x: 0, z: 0, yaw: 0 }, player, rng);
+    // el primer click ya pega
+    f.cooldown = 0;
+    f.onStrike = (move) =>
+      fightSound.play(
+        { type: "strike", attacker: 0, kind: move.kind, mass: move.mass, at: f.torsoCenter().toArray() as Vec3 },
+        1,
+        () => 0,
+      );
+    return f;
+  }, [design, player]);
 
   const groups = useRef(new Map<string, THREE.Group>());
   const hinges = useRef(new Map<string, THREE.Group>());
   const markers = useRef<THREE.Mesh[]>([]);
   const homes = useRef<THREE.Mesh[]>([]);
-  const keys = useRef(new Set<string>());
-  const wander = useRef<{ target: THREE.Vector3 | null; time: number }>({ target: null, time: 0 });
 
+  // teclado: caminar (los números para elegir el golpe los maneja la página)
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const key = e.key.toLowerCase();
-      if ([...KEYS_FORWARD, ...KEYS_BACK, ...KEYS_LEFT, ...KEYS_RIGHT].includes(key)) {
-        keys.current.add(key);
+      if (WALK_KEYS.has(key)) {
+        player.keys.add(key);
         e.preventDefault();
       }
     };
-    const up = (e: KeyboardEvent) => keys.current.delete(e.key.toLowerCase());
-    const clear = () => keys.current.clear();
+    const up = (e: KeyboardEvent) => player.keys.delete(e.key.toLowerCase());
+    const clear = () => player.release();
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", clear);
@@ -137,8 +89,44 @@ export default function MotionSandbox({ design, anatomy, autoWalk, debug }: Moti
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", clear);
+      player.release();
     };
-  }, []);
+  }, [player]);
+
+  // click (o toque) sin arrastrar: tira el golpe elegido. Arrastrar gira la cámara.
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    const el = gl.domElement;
+    const pointers = new Map<number, { x: number; y: number }>();
+    let tap = false;
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      // con dos dedos es para hacer zoom
+      tap = pointers.size === 1;
+    };
+    const onUp = (e: PointerEvent) => {
+      const start = pointers.get(e.pointerId);
+      pointers.delete(e.pointerId);
+      if (!start || !tap) return;
+      tap = false;
+      if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > CLICK_SLOP) return;
+      fightSound.unlock();
+      player.strike();
+    };
+    const onCancel = (e: PointerEvent) => {
+      pointers.delete(e.pointerId);
+      tap = false;
+    };
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointerup", onUp);
+    el.addEventListener("pointercancel", onCancel);
+    return () => {
+      el.removeEventListener("pointerdown", onDown);
+      el.removeEventListener("pointerup", onUp);
+      el.removeEventListener("pointercancel", onCancel);
+    };
+  }, [gl, player]);
 
   const materials = useMemo(
     () => ({
@@ -150,25 +138,44 @@ export default function MotionSandbox({ design, anatomy, autoWalk, debug }: Moti
   );
   useEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
 
-  useFrame((_, dt) => {
-    const motor = motorRef.current;
-    if (!motor || motor.rig !== rig) return;
-    let input = keyboardInput(keys.current);
-    if (autoWalk && input.forward === 0 && input.turn === 0) input = wanderInput(motor, wander.current);
-    motor.update(dt, input);
+  // la prueba al entrar: cae desde donde estaba en el constructor (un poco más arriba) y rebota
+  const drop = useRef({ fighter, t: 0, from: Math.max(anatomy.groundY, 0) + DROP_EXTRA, landed: false });
 
-    const root = groups.current.get("root");
-    if (root) {
-      root.position.set(motor.position.x, motor.bodyY, motor.position.z);
-      root.quaternion.copy(motor.quaternion);
-    }
-    for (const [id, q] of motor.joints) if (id !== "root") groups.current.get(id)?.quaternion.copy(q);
-    for (const [palito, angle] of motor.hinges) {
-      const g = hinges.current.get(palito);
-      if (g) g.rotation.z = angle;
+  useFrame((_, dtRaw) => {
+    const dt = Math.min(dtRaw, 1 / 20);
+    const d = drop.current;
+    if (d.fighter !== fighter) Object.assign(d, { fighter, t: 0, from: Math.max(anatomy.groundY, 0) + DROP_EXTRA, landed: false });
+    let lift = 0;
+    if (d.t < FALL_TIME) {
+      // cayendo: el jugador todavía no lo maneja
+      d.t += dt;
+      const k = Math.min(d.t / FALL_TIME, 1);
+      lift = d.from * (1 - easeOutBounce(k));
+      if (!d.landed && k >= 1 / 2.75) {
+        d.landed = true;
+        fightSound.play(
+          { type: "impact", speed: 2 + 4 * d.from, mass: anatomy.mass, at: fighter.torsoCenter().toArray() as Vec3 },
+          1,
+          () => 0,
+        );
+      }
+    } else fighter.update(dt, null, true);
+
+    for (const part of fighter.design.parts) {
+      const g = groups.current.get(part.id);
+      if (g) {
+        g.matrix.copy(fighter.matrixOf(part.id));
+        // la traslación en Y de la matriz (columna 4): todo el muñeco más arriba
+        g.matrix.elements[13] += lift;
+        g.matrixWorldNeedsUpdate = true;
+      }
+      if (part.kind === "palito" && part.hinge !== undefined) {
+        const h = hinges.current.get(part.id);
+        if (h) h.rotation.z = fighter.hingeAngle(part.id) ?? part.hinge;
+      }
     }
     if (debug) {
-      motor.legs.forEach((s, i) => {
+      fighter.motor.legs.forEach((s, i) => {
         const m = markers.current[i];
         if (m) {
           m.position.set(s.foot.x, 0.004, s.foot.z);
@@ -180,33 +187,62 @@ export default function MotionSandbox({ design, anatomy, autoWalk, debug }: Moti
   });
 
   return (
-    <group position-y={PLATE_FLOOR_Y}>
-      <SegmentNode rig={rig} id="root" parentPivot={null} groups={groups} hinges={hinges} />
-      {debug &&
-        rig.legs.map((_, i) => (
-          <group key={i}>
-            <mesh
-              ref={(m) => {
-                if (m) markers.current[i] = m;
-              }}
-              rotation-x={-Math.PI / 2}
-              renderOrder={12}
-              material={materials.planted}
-            >
-              <ringGeometry args={[0.018, 0.03, 24]} />
-            </mesh>
-            <mesh
-              ref={(m) => {
-                if (m) homes.current[i] = m;
-              }}
-              rotation-x={-Math.PI / 2}
-              renderOrder={11}
-              material={materials.home}
-            >
-              <circleGeometry args={[0.01, 16]} />
-            </mesh>
-          </group>
-        ))}
-    </group>
+    <>
+      {fighter.design.parts.map((part) => (
+        <group
+          key={part.id}
+          matrixAutoUpdate={false}
+          ref={(g) => {
+            if (!g) {
+              groups.current.delete(part.id);
+              return;
+            }
+            groups.current.set(part.id, g);
+            g.matrix.copy(fighter.matrixOf(part.id));
+            g.matrixWorldNeedsUpdate = true;
+          }}
+        >
+          <Piece
+            part={part}
+            hingeRef={
+              part.kind === "palito" && part.hinge !== undefined
+                ? (h: THREE.Group | null) => {
+                    if (h) hinges.current.set(part.id, h);
+                    else hinges.current.delete(part.id);
+                  }
+                : undefined
+            }
+          />
+        </group>
+      ))}
+      {debug && (
+        <group position-y={PLATE_FLOOR_Y}>
+          {fighter.rig.legs.map((_, i) => (
+            <group key={i}>
+              <mesh
+                ref={(m) => {
+                  if (m) markers.current[i] = m;
+                }}
+                rotation-x={-Math.PI / 2}
+                renderOrder={12}
+                material={materials.planted}
+              >
+                <ringGeometry args={[0.018, 0.03, 24]} />
+              </mesh>
+              <mesh
+                ref={(m) => {
+                  if (m) homes.current[i] = m;
+                }}
+                rotation-x={-Math.PI / 2}
+                renderOrder={11}
+                material={materials.home}
+              >
+                <circleGeometry args={[0.01, 16]} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+      )}
+    </>
   );
 }

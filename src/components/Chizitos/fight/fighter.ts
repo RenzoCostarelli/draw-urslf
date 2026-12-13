@@ -14,8 +14,9 @@ import { cockedDirection, followDirection, movePhase, planMoves, type Move, type
  * el rig que salen de él, el motor de la marcha, los golpes que está tirando y
  * la vida de cada pieza.
  *
- * Quién decide qué hacer es un `FighterController`: hoy la IA; mañana, el
- * teclado del jugador, con la misma interfaz.
+ * Quién decide qué hacer es un `FighterController`: la IA en la pelea, el
+ * jugador en el modo libre (`PlayerController`). En el modo libre no hay rival:
+ * los golpes apuntan al frente.
  *
  * Cuando algo se parte o se desmigaja, el diseño cambia y se vuelve a correr
  * `analyze()`: el muñeco renguea, salta en una pata o pierde el ataque solo.
@@ -27,7 +28,8 @@ export interface FighterIntent extends MotorInput {
 }
 
 export interface FighterController {
-  decide(self: Fighter, foe: Fighter, dt: number): FighterIntent;
+  /** `foe` es null en el modo libre (no hay rival). */
+  decide(self: Fighter, foe: Fighter | null, dt: number): FighterIntent;
 }
 
 export type FighterState = "pelea" | "ko" | "afuera";
@@ -49,6 +51,9 @@ export interface ActiveMove {
   lean: number;
   /** Inclinación que tenía cuando conectó (null: no conectó). */
   leanAtHit: number | null;
+  /** Brazo en cadena: giro del hombro en el cuadro anterior y su velocidad angular (para el latigazo). */
+  prevJoint: THREE.Quaternion | null;
+  prevOmega: THREE.Vector3;
 }
 
 /** Piezas que se sueltan juntas (un brazo con su maza), con su pose y su velocidad en el mundo. */
@@ -63,6 +68,35 @@ const tmpQ = new THREE.Quaternion();
 const IDENTITY = new THREE.Quaternion();
 /** Gravedad de lo que queda colgando cuando el cuerpo pierde altura (u/s²). */
 const DROP_GRAVITY = 40;
+/**
+ * Cuánto sienten los tramos de un brazo en cadena que el hombro acelera o
+ * frena (1: nada los sostiene). Cada tramo más afuera, un poco menos: el
+ * resorte de su padre ya lo atrasa.
+ */
+const WHIP = 0.6;
+const tmpQ3 = new THREE.Quaternion();
+const tmpV3 = new THREE.Vector3();
+
+/** Que `d` (unitario) no apunte más de `maxDown` rad por debajo del horizonte. */
+function limitDown(d: THREE.Vector3, maxDownRaw: number) {
+  // con el pivote muy bajo pide apuntar para arriba, pero nunca casi vertical
+  const maxDown = Math.max(maxDownRaw, -1.2);
+  if (-d.y <= Math.sin(maxDown)) return d;
+  const y = -Math.sin(maxDown);
+  const horizontal = Math.hypot(d.x, d.z);
+  if (horizontal < 1e-4) return d.set(0, y, Math.cos(maxDown));
+  const k = Math.cos(maxDown) / horizontal;
+  return d.set(d.x * k, y, d.z * k);
+}
+
+/** Vector de rotación (eje × ángulo) de un cuaternión, por el camino corto. */
+function rotationVector(q: THREE.Quaternion, out: THREE.Vector3) {
+  const w = Math.min(Math.abs(q.w), 1);
+  const s = Math.sqrt(1 - w * w);
+  if (s < 1e-6) return out.set(0, 0, 0);
+  const angle = 2 * Math.acos(w) * (q.w < 0 ? -1 : 1);
+  return out.set(q.x, q.y, q.z).multiplyScalar(angle / s);
+}
 
 const smooth = (u: number) => u * u * (3 - 2 * u);
 const easeOut = (u: number) => 1 - (1 - u) * (1 - u);
@@ -485,7 +519,7 @@ export class Fighter {
 
   // ---------- Frame ----------
 
-  update(dt: number, foe: Fighter, fighting: boolean) {
+  update(dt: number, foe: Fighter | null, fighting: boolean) {
     this.frame++;
     for (const [id, m] of this.world) {
       const prev = this.prevWorld.get(id);
@@ -539,6 +573,8 @@ export class Fighter {
       current: move.restDir.clone(),
       lean: 0.12,
       leanAtHit: null,
+      prevJoint: null,
+      prevOmega: new THREE.Vector3(),
     };
     if (move.leg !== null) this.motor.heldLeg = move.leg;
   }
@@ -559,26 +595,46 @@ export class Fighter {
     Object.assign(this.motor.action, { spin: 0, airborne: false, lift: 0 });
   }
 
-  /** Apunta el golpe al cuerpo del rival (en el marco del cuerpo). */
-  private aimAt(foe: Fighter) {
+  /**
+   * Apunta el golpe al cuerpo del rival (en el marco del cuerpo). Sin rival
+   * (modo libre), derecho al frente desde donde sale el golpe.
+   */
+  private aimAt(foe: Fighter | null) {
     const a = this.active!;
     const m = a.move;
     if (m.kind === "embestida" || m.kind === "coletazo") return;
     const pivot = m.pivot.clone().applyMatrix4(this.world.get(m.segment ?? "root") ?? this.world.get("root")!);
-    const target = foe.targetPoint(pivot);
+    // sin rival, a la altura del pivote: apuntar al centro del cuerpo hacía que la cabeza bajara en picada
+    const target = foe
+      ? foe.targetPoint(pivot)
+      : pivot.clone().addScaledVector(this.motor.heading(new THREE.Vector3()), this.bodyRadius + 0.25);
     const inv = tmpQ.copy(this.motor.quaternion).invert();
     const d = target.clone().sub(pivot).applyQuaternion(inv).normalize();
     if (d.z < 0.15) d.setZ(0.15).normalize(); // nunca para atrás
     if (m.kind === "patada") d.y = Math.min(d.y, -0.1);
+    // el cabezazo no baja en picada: con el cuerpo inclinado, la cabeza se metería en el torso
+    if (m.kind === "cabezazo") d.y = Math.max(d.y, -0.3);
     a.aim.copy(d.normalize());
     a.follow.copy(followDirection(m, a.aim));
     // blanco bajo (un gusano): se agacha para llegar
     const reach = this.rig.segments.get(m.segment ?? "root")?.reach ?? 0.3;
     const drop = pivot.y - target.y;
-    a.lean = m.kind === "patada" ? -0.06 : THREE.MathUtils.clamp(0.12 + Math.max(0, drop - 0.75 * reach) * 1.4, 0.12, 0.6);
+    // el cabezazo se agacha poco: con la cabeza ya girada, más inclinación la mete abajo del cuerpo
+    const maxLean = m.kind === "cabezazo" ? 0.3 : 0.6;
+    a.lean = m.kind === "patada" ? -0.06 : THREE.MathUtils.clamp(0.12 + Math.max(0, drop - 0.75 * reach) * 1.4, 0.12, maxLean);
+
+    // la punta no se mete en el plato: cuánto puede bajar sale de la altura del pivote, del
+    // largo del brazo y de cuánto se va a inclinar el cuerpo (en una cadena, más: el latigazo)
+    if (m.kind === "piña" || m.kind === "mazazo") {
+      const height = pivot.y - PLATE_FLOOR_Y - m.tipClear;
+      const tilt = a.lean + 0.05 + (m.chain.length ? 0.3 : 0);
+      const maxDown = Math.asin(THREE.MathUtils.clamp(height / Math.max(m.length, 1e-3), -1, 1)) - tilt;
+      limitDown(a.aim, maxDown);
+      limitDown(a.follow, maxDown);
+    }
   }
 
-  private advanceMove(dt: number, foe: Fighter) {
+  private advanceMove(dt: number, foe: Fighter | null) {
     const a = this.active;
     const act = this.motor.action;
     if (!a) {
@@ -600,7 +656,7 @@ export class Fighter {
 
     // cuerpo: se echa atrás al cargar y se tira hacia adelante al pegar
     const back = m.kind === "cabezazo" ? -0.18 : m.kind === "embestida" ? -0.12 : m.kind === "patada" ? -0.04 : -0.06;
-    const fwd = a.leanAtHit ?? a.lean + (m.kind === "cabezazo" ? 0.25 : m.kind === "embestida" ? 0.15 : 0);
+    const fwd = a.leanAtHit ?? a.lean + (m.kind === "cabezazo" ? 0.18 : m.kind === "embestida" ? 0.15 : 0);
     const e = smooth(a.u);
     if (a.phase === "carga") act.lean = back * e;
     else if (a.phase === "golpe") act.lean = back + (fwd - back) * easeOut(a.u);
@@ -655,6 +711,18 @@ export class Fighter {
     }
     a.current.copy(m.restDir).applyQuaternion(target);
     joint.slerp(target, w);
+
+    // brazo en cadena: los tramos de adentro sienten que el hombro acelera o frena y
+    // se atrasan (al cargar y al arrancar el golpe) o siguen de largo (al frenar): latigazo
+    if (m.chain.length) {
+      if (a.prevJoint) {
+        const omega = rotationVector(tmpQ3.copy(a.prevJoint).invert().multiply(joint), tmpV3).divideScalar(Math.max(this.lastDt, 1e-3));
+        const dOmega = omega.clone().sub(a.prevOmega);
+        for (const c of m.chain) this.motor.kickSpring(c.id, dOmega.clone().multiplyScalar(-WHIP * 0.8 ** (c.depth - 1)));
+        a.prevOmega.copy(omega);
+      } else a.prevJoint = new THREE.Quaternion();
+      a.prevJoint.copy(joint);
+    }
   }
 
   /** Se presenta: un saltito (lo pide la intro de la pelea). */

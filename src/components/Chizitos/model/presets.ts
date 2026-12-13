@@ -27,7 +27,7 @@ const standingCenter = (startY: number, torso: { halfLength: number; radius: num
  * gordo, cabeza fina cruzada, cuello, brazos y patas cortos.
  */
 function foto(): DollDesign {
-  const b = designBuilder("De la foto", 101);
+  const b = designBuilder("Persona", 101);
   const splay = deg(10);
   const startY = CORTO * cos(splay);
   const yc = standingCenter(startY, GORDO);

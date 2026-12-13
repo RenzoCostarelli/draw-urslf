@@ -268,6 +268,15 @@ export class DollMotor {
     this.knockOmega.add(spin);
   }
 
+  /**
+   * Sacude el resorte de un segmento: le cambia la velocidad angular (rad/s,
+   * vector de rotación en el marco de su padre). Es el latigazo de un brazo en
+   * cadena cuando el hombro acelera o frena.
+   */
+  kickSpring(id: string, dOmega: THREE.Vector3) {
+    this.springs.get(id)?.omega.add(dOmega);
+  }
+
   /** Suelta la pata retenida: el pie baja desde donde quedó la punta (`tip`) a su lugar. */
   releaseLeg(tip: THREE.Vector3) {
     const i = this.heldLeg;

@@ -40,6 +40,19 @@ function restingAngle(design: DollDesign, pivot: THREE.Vector3, axis: THREE.Vect
   return Math.PI / 2;
 }
 
+/** La prueba (al entrar al modo libre): lo que tarda en caer al plato y, si no se para, en volcar. */
+export const FALL_TIME = 0.55;
+export const TIP_TIME = 0.7;
+
+export function easeOutBounce(x: number) {
+  const n1 = 7.5625;
+  const d1 = 2.75;
+  if (x < 1 / d1) return n1 * x * x;
+  if (x < 2 / d1) return n1 * (x -= 1.5 / d1) * x + 0.75;
+  if (x < 2.5 / d1) return n1 * (x -= 2.25 / d1) * x + 0.9375;
+  return n1 * (x -= 2.625 / d1) * x + 0.984375;
+}
+
 export interface FallPlan {
   /** Cuánto se mueve en Y hasta que lo más bajo toca el piso. */
   drop: number;

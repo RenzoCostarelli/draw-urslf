@@ -28,6 +28,13 @@ const CM3_PER_UNIT3 = 1000;
 const ATTACH_MARGIN = 0.02;
 /** Algo toca el piso si está a menos de 3 mm. */
 const GROUND_TOLERANCE = 0.03;
+/**
+ * Una pata que apunta para abajo apoya aunque le falten hasta 6 mm: el muñeco se
+ * inclina un poco y se apoya en ella (como un trípode con una pata apenas más
+ * corta). Pasa con las patas abiertas que salen de la tapa de abajo: cuanto más
+ * abiertas, más arriba queda la punta.
+ */
+const LEG_GROUND_TOLERANCE = 0.06;
 
 export type LimbRole = "pierna" | "brazo" | "antena" | "cola";
 export type BoneRole = "cuello" | "columna";
@@ -77,6 +84,11 @@ export interface Attack {
   reach: number;
   /** Tiempo de preparación relativo (miembros pesados y largos tardan más). */
   windup: number;
+  /**
+   * Brazo en cadena (torso → palito → chizito → … → la punta): el palito del
+   * hombro. El golpe gira toda la cadena desde ahí, no solo el último tramo.
+   */
+  shoulder?: string;
 }
 
 export interface RawStats {
@@ -92,7 +104,6 @@ export interface RawStats {
 
 export interface Stats {
   vida: number;
-  peso: number;
   estabilidad: number;
   velocidad: number;
   alcance: number;
@@ -336,7 +347,8 @@ function analyzeStructure(design: DollDesign): Omit<Anatomy, "stats"> {
     const visible = tipInfo ? Math.max(reach - tipInfo.capsule.radius, 0) : reach;
     const stickMass = p.mass * Math.min(visible / p.length, 1);
     const tipLowest = tipInfo ? tipInfo.lowest : lowestOfPoint(tip);
-    const grounded = tipLowest - groundY < GROUND_TOLERANCE;
+    const lift = tipLowest - groundY;
+    const grounded = lift < GROUND_TOLERANCE || (!tipInfo && dir.y < -0.5 && lift < LEG_GROUND_TOLERANCE);
     let role: LimbRole;
     if (grounded && dir.y < -0.2) role = "pierna";
     else if (dir.y > 0.6) role = "antena";
@@ -458,7 +470,7 @@ function analyzeStructure(design: DollDesign): Omit<Anatomy, "stats"> {
     balance = margin > -0.005 ? "estable" : "se cae";
     stability = balance === "estable" ? 0.15 + Math.max(margin, 0) / comHeight : 0;
   }
-  if (balance === "se cae") warnings.push("No se para: el centro de masa queda fuera de los apoyos.");
+  if (balance === "se cae") warnings.push("Inestable: el centro de masa queda fuera de los apoyos.");
 
   const stance: Stance = feet.length >= 2 ? "camina" : feet.length === 1 ? "salta" : "rueda";
 
@@ -466,21 +478,85 @@ function analyzeStructure(design: DollDesign): Omit<Anatomy, "stats"> {
   const attacks: Attack[] = [];
   const horizontalReach = (p: Vec3, extra = 0) => Math.hypot(p[0] - com.x, p[2] - com.z) + extra;
   const windupOf = (inertia: number) => Math.sqrt(inertia) * 2;
+
+  /**
+   * Brazo en cadena: el miembro sale de un chizito que cuelga del torso por
+   * huesos "columna" en el aire (torso → palito → chizito → palito → maza). El
+   * golpe sale del hombro: gira todo lo que cuelga de él, con su masa, su
+   * inercia y su largo. Un cuello no cuenta (la cabeza tiene su cabezazo) ni una
+   * columna apoyada (el cuerpo de un gusano).
+   */
+  const boneTo = new Map(bones.map((b) => [b.to, b]));
+  const armChain = (l: Limb) => {
+    if (!torso) return null;
+    let c = l.root;
+    let shoulder: Bone | null = null;
+    for (let guard = 0; c !== torso && guard < 8; guard++) {
+      const b = boneTo.get(c);
+      if (!b || b.role !== "columna" || chizitos.get(c)!.lowest - groundY < GROUND_TOLERANCE) return null;
+      shoulder = b;
+      c = b.from;
+    }
+    if (!shoulder || c !== torso) return null;
+    const sp = palitos.get(shoulder.palito)!;
+    const run = sp.runs.find((r) => r.chizito === torso);
+    const otherRun = sp.runs.find((r) => r.chizito === shoulder.to);
+    if (!run || !otherRun) return null;
+    // pivote: donde el palito del hombro sale del torso
+    const pivot = sp.axis[otherRun.first > run.last ? run.last : run.first];
+    // todo lo que cuelga del hombro; si algo vuelve al torso, la cadena no está libre
+    const chainChizitos = new Set([shoulder.to]);
+    const chainPalitos = new Set([shoulder.palito]);
+    const queue = [shoulder.to];
+    while (queue.length) {
+      const id = queue.pop()!;
+      for (const [pid, touched] of Object.entries(attachments)) {
+        if (chainPalitos.has(pid) || !touched.includes(id)) continue;
+        if (touched.includes(torso)) return null;
+        chainPalitos.add(pid);
+        for (const o of touched) {
+          if (chainChizitos.has(o)) continue;
+          chainChizitos.add(o);
+          queue.push(o);
+        }
+      }
+    }
+    let chainMass = 0;
+    let inertia = 0;
+    for (const id of chainChizitos) {
+      const ci = chizitos.get(id)!;
+      chainMass += ci.mass;
+      inertia += ci.mass * ci.center.distanceToSquared(pivot);
+    }
+    for (const id of chainPalitos) {
+      const pi = palitos.get(id)!;
+      chainMass += pi.mass;
+      inertia += pi.mass * pi.center.distanceToSquared(pivot);
+    }
+    const tipRadius = l.tipChizito ? chizitos.get(l.tipChizito)!.capsule.radius : 0;
+    const length = pivot.distanceTo(new THREE.Vector3(...l.tip)) + tipRadius;
+    return { shoulder: shoulder.palito, mass: chainMass, inertia, length };
+  };
+
   for (const l of limbs) {
     const tipRadius = l.tipChizito ? chizitos.get(l.tipChizito)!.capsule.radius : 0;
-    const base = l.mass * l.length;
+    const chain = l.role === "brazo" || (l.role === "antena" && l.tipChizito) ? armChain(l) : null;
+    const base = chain ? chain.mass * chain.length : l.mass * l.length;
+    const windup = windupOf(chain ? chain.inertia : l.inertia);
+    const shoulder = chain?.shoulder;
     if (l.role === "brazo") {
       attacks.push({
         kind: l.tipChizito ? "mazazo" : "piña",
         limb: l.id,
         power: base * (l.tipChizito ? 1.4 : 1) * (l.knee ? 1.15 : 1),
         reach: horizontalReach(l.tip, tipRadius),
-        windup: windupOf(l.inertia),
+        windup,
+        shoulder,
       });
     } else if (l.role === "cola") {
-      attacks.push({ kind: "coletazo", limb: l.id, power: base * 1.1, reach: horizontalReach(l.tip, tipRadius), windup: windupOf(l.inertia) });
+      attacks.push({ kind: "coletazo", limb: l.id, power: base * 1.1, reach: horizontalReach(l.tip, tipRadius), windup });
     } else if (l.role === "antena" && l.tipChizito) {
-      attacks.push({ kind: "mazazo", limb: l.id, power: base * 1.2, reach: horizontalReach(l.tip, tipRadius), windup: windupOf(l.inertia) });
+      attacks.push({ kind: "mazazo", limb: l.id, power: base * 1.2, reach: horizontalReach(l.tip, tipRadius), windup, shoulder });
     }
   }
   if (head && torsoInfo) {
@@ -494,7 +570,8 @@ function analyzeStructure(design: DollDesign): Omit<Anatomy, "stats"> {
       windup: windupOf(h.mass * neck * neck),
     });
   }
-  if (feet.length >= 3) {
+  // con dos patas también: patea apoyado un instante en la otra (como una persona)
+  if (feet.length >= 2) {
     const leg = [...feet].sort((a, b) => b.length - a.length)[0];
     attacks.push({ kind: "patada", limb: leg.id, power: leg.mass * leg.length * 0.9, reach: horizontalReach(leg.tip), windup: windupOf(leg.inertia) });
   }
@@ -547,7 +624,6 @@ export function analyze(design: DollDesign): Anatomy {
     ...structure,
     stats: {
       vida: rel(raw.volume, reference.volume),
-      peso: rel(raw.mass, reference.mass),
       // escala absoluta: el bípedo de referencia es precario a propósito
       estabilidad: THREE.MathUtils.clamp((raw.stability / 0.4) * 100, 0, 100),
       velocidad: rel(raw.speed, reference.speed),

@@ -41,7 +41,8 @@ export class UtilityAI implements FighterController {
     this.strafe = this.rng() < 0.5 ? 1 : -1;
   }
 
-  decide(self: Fighter, foe: Fighter, dt: number): FighterIntent {
+  decide(self: Fighter, foe: Fighter | null, dt: number): FighterIntent {
+    if (!foe) return { forward: 0, turn: 0, attack: null };
     const dx = foe.position.x - self.position.x;
     const dz = foe.position.z - self.position.z;
     // del centro propio a la superficie del cuerpo del rival (un gusano largo no es un círculo)
