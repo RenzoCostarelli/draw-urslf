@@ -26,6 +26,7 @@ import FightHud, {
   type HudIntro,
 } from "../../../components/Chizitos/fight/FightHud";
 import { generateRival } from "../../../components/Chizitos/fight/rival";
+import { fightSound } from "../../../components/Chizitos/fight/sound";
 import type {
   EndReason,
   FightEvent,
@@ -268,6 +269,7 @@ export default function ChizitosBuilder() {
   const [fightHud, setFightHud] = useState<FightHudState>(FRESH_FIGHT);
   // presentación completa al entrar o con otro luchador; corta en la revancha
   const [introKind, setIntroKind] = useState<"completa" | "corta">("completa");
+  const [soundOn, setSoundOn] = useState(() => !fightSound.muted);
   const fightingBuilt = fighterChoice === "armado" && canFightBuilt;
   const playerDesign = fightingBuilt
     ? built
@@ -302,6 +304,8 @@ export default function ChizitosBuilder() {
       if (change?.rival) setRivalSeed(randomSeed());
       if (change?.fighter !== undefined) setFighterChoice(change.fighter);
       setIntroKind(change?.rival || change?.fighter !== undefined || change?.full ? "completa" : "corta");
+      // siempre desde un click: el navegador deja arrancar el audio
+      fightSound.unlock();
       setFightRound((r) => r + 1);
       setFightHud(FRESH_FIGHT);
     },
@@ -473,6 +477,15 @@ export default function ChizitosBuilder() {
               <div className="flex flex-wrap justify-center gap-2">
                 <Toggle active onClick={() => restartFight({ rival: true })}>
                   Otro rival
+                </Toggle>
+                <Toggle
+                  active={soundOn}
+                  onClick={() => {
+                    fightSound.setMuted(soundOn);
+                    setSoundOn(!soundOn);
+                  }}
+                >
+                  {soundOn ? "Sonido" : "Sin sonido"}
                 </Toggle>
               </div>
             </div>

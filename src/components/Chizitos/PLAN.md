@@ -2,7 +2,7 @@
 
 Juego WebGL: el usuario arma un muñeco con chizitos y palitos (como en los cumpleaños infantiles) y después ese muñeco pelea contra otro. Todo en 3D, con luz realista, texturas procedurales y animación procedural que sale de la forma de cada muñeco.
 
-**Estado (2026-12-13):** fases 0 a 5 hechas (setup, look-dev, anatomía, constructor, animación procedural y pelea). **Pendiente: la textura del chizito todavía no convence al usuario** ("aún no está ahí"); se retoma después. Lo siguiente es la fase 6 (pulido).
+**Estado (2026-12-13):** fases 0 a 6 hechas (setup, look-dev, anatomía, constructor, animación procedural, pelea y pulido). **Pendiente: la textura del chizito todavía no convence al usuario** ("aún no está ahí"); se retoma después. Quedan detalles de pulido sueltos (ver la fase 6).
 
 ---
 
@@ -65,7 +65,9 @@ src/components/Chizitos/
   fight/rival.ts              rival con seed sobre plantillas, con presupuesto parecido
   fight/sim.ts                FightSim: golpes barridos, daño, reacciones, fin, cámara, piezas a dibujar
   fight/FightScene.tsx        escena: piezas por matriz, migas instanciadas, cámara que encuadra y tiembla
-  fight/FightHud.tsx          vida, avisos de golpes y resultado (HTML)
+  fight/FightHud.tsx          vida, presentación, avisos de golpes y resultado (HTML, transiciones con GSAP)
+  fight/introCamera.ts        cámara de la presentación (primeros planos y apertura al VS)
+  fight/sound.ts              sonido procedural (WebAudio)
   lookdev/                    escena de prueba: catálogo + muñeco de referencia; LookDevStage elige la vista
 ```
 
@@ -176,11 +178,15 @@ Diseño original:
 - IA por utilidad (distancia del mejor ataque, cooldown, retirada con poca vida, azar). Rival generado con seed sobre plantillas, con presupuesto similar.
 - Cámara que encuadra a los dos, temblor en golpes; migas con InstancedMesh; HUD de vida.
 
-### Fase 6: pulido
+### Fase 6: pulido — HECHA (2026-12-13)
 
-- Intro "VS" y transiciones con GSAP (skill `threejs-gsap-animation`).
-- Sonido de crujido procedural con WebAudio (ruido filtrado, sin assets).
-- Compartir muñeco por URL (ya existe `?rival=`); video para la card del lab.
+Cómo quedó:
+- **Medidor de fps** (`scene/FpsProbe.tsx`): arriba a la izquierda, fps, nivel de calidad automático y qué GPU usa el navegador (marca "integrada"). Escribe en el DOM dos veces por segundo, sin re-render. Siempre en desarrollo; publicado, con `?fps`. El panel de r3f-perf quedó solo con `?perf`.
+- **Presentación** (GSAP, skill `threejs-gsap-animation`): la simulación marca los pasos (`INTRO_TIMES` en `fight/sim.ts`: el primero, el segundo, el VS, el arranque) y avisa con eventos `intro`. La cámara (`fight/introCamera.ts`) hace un primer plano de tres cuartos y bajo de cada uno (el presentado pega un saltito, `Fighter.presentHop`), y al VS se abre hasta encuadrar a los dos y termina en el ángulo del usuario; los easings de GSAP se aplican al leer el tiempo de la simulación. Los carteles (nombre, cómo anda, golpes), el sello VS, los avisos y el resultado entran y salen con GSAP en `FightHud`; las barras de vida aparecen recién con "¡A pelear!". La revancha usa una presentación corta (solo el VS). OrbitControls queda bloqueado durante la presentación.
+- **Sonido procedural** (`fight/sound.ts`, WebAudio, sin archivos): granos de ruido filtrado y osciladores. Crujido de espuma (más granos cuanto más fuerte), palito partido (chasquido + "toc" + astillas), palito golpeado, chizito desmigajado, zumbido al tirar un golpe, toquecitos de los pedazos que caen (eventos `impact` de la física), golpe grave en el VS y en el KO. Paneado según la cámara; la cámara lenta lo hace más grave. Pasa por un compresor. Botón "Sonido" en la pelea (se recuerda); el audio arranca con los clicks (Pelear, Revancha, Otro rival). Medido con un analizador: picos entre 0.04 (toquecitos) y 0.25 (palito partido).
+- **Descartado por el usuario:** compartir el muñeco por link y el video en la card del lab (en el lab no se usan videos por ahora).
+
+Pendiente de pulido (de las fases 3 y 5): la bandeja de copetín dentro de la escena y miniaturas 3D en el constructor, radar de stats, ajustar la bisagra del quebrado al armar; que los escombros choquen con los muñecos en pie; la bisagra animada en los golpes; la huella del cuerpo es solo el torso; la mordida algo oscura por el AO.
 
 ---
 

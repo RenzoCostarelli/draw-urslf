@@ -6,6 +6,7 @@ import { createCrumbGeometry } from "../geometry/chizitoGeometry";
 import { Piece } from "../pieces/Doll";
 import { useChizitoAssets } from "../useChizitoAssets";
 import { introShot, type CameraShot } from "./introCamera";
+import { fightSound } from "./sound";
 import { FightSim, type FightEvent, type FightSetup, type Slot } from "./sim";
 
 interface FightSceneProps {
@@ -65,14 +66,6 @@ export default function FightScene({ setup, onEvent, home }: FightSceneProps) {
   const miga = useRef<THREE.InstancedMesh>(null);
   const { chizito, crumb } = useChizitoAssets();
 
-  useEffect(
-    () =>
-      sim.subscribe((e) => {
-        if (e.type === "pieces") setChanged({ sim, slots: sim.slotList() });
-        else onEvent(e);
-      }),
-    [sim, onEvent],
-  );
 
   const geometries = useMemo(() => ({ foam: createCrumbGeometry(33), miga: createCrumbGeometry(77, true) }), []);
   useEffect(() => () => Object.values(geometries).forEach((g) => g.dispose()), [geometries]);
@@ -81,6 +74,20 @@ export default function FightScene({ setup, onEvent, home }: FightSceneProps) {
   const controls = useThree((s) => s.controls) as unknown as OrbitControlsImpl | null;
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const size = useThree((s) => s.size);
+
+  // eventos: piezas que cambian, la interfaz y el sonido (paneado según la cámara)
+  useEffect(() => {
+    const panOf = (at: [number, number, number]) => {
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+      const d = new THREE.Vector3(...at).sub(camera.position);
+      return THREE.MathUtils.clamp((d.dot(right) / Math.max(d.length(), 0.5)) * 1.3, -1, 1) * 0.8;
+    };
+    return sim.subscribe((e) => {
+      if (e.type === "pieces") setChanged({ sim, slots: sim.slotList() });
+      else onEvent(e);
+      fightSound.play(e, sim.timeScale, panOf);
+    });
+  }, [sim, onEvent, camera]);
   const userUntil = useRef(0);
   useEffect(() => {
     if (!controls) return;

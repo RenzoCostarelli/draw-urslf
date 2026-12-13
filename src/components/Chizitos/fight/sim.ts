@@ -144,6 +144,10 @@ export class FightSim {
       new Fighter(0, setup.names[0], setup.designs[0], { x: -START_X, z: 0, yaw: Math.PI / 2 }, new UtilityAI(hashSeed(setup.seed, "a")), this.rng),
       new Fighter(1, setup.names[1], setup.designs[1], { x: START_X, z: 0, yaw: -Math.PI / 2 }, new UtilityAI(hashSeed(setup.seed, "b")), this.rng),
     ];
+    for (const f of this.fighters) {
+      f.onStrike = (move) =>
+        this.emit({ type: "strike", attacker: f.index, kind: move.kind, mass: move.mass, at: f.torsoCenter().toArray() as Vec3 });
+    }
     this.rebuildSlots();
     this.updateSlots();
   }
