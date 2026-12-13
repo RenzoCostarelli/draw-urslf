@@ -111,7 +111,7 @@ export function normalFromHeight(
       let nx = -dx;
       let ny = -dy;
       let nz = 1;
-      const len = Math.hypot(nx, ny, nz);
+      const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
       nx /= len;
       ny /= len;
       nz /= len;

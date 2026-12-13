@@ -48,8 +48,19 @@ interface BuilderSceneProps {
 }
 
 type Hover =
-  | { kind: "surface"; partId: string; point: THREE.Vector3; normal: THREE.Vector3; lateral: THREE.Vector3 }
-  | { kind: "tip"; partId: string; point: THREE.Vector3; tangent: THREE.Vector3 }
+  | {
+      kind: "surface";
+      partId: string;
+      point: THREE.Vector3;
+      normal: THREE.Vector3;
+      lateral: THREE.Vector3;
+    }
+  | {
+      kind: "tip";
+      partId: string;
+      point: THREE.Vector3;
+      tangent: THREE.Vector3;
+    }
   | { kind: "part"; partId: string }
   | null;
 
@@ -74,38 +85,80 @@ export default function BuilderScene({
   // el cuerpo arranca a la altura justa para patas cortas: con una pata más larga,
   // el muñeco se apoya en ella en vez de atravesar el plato
   const lift = Math.max(0, -anatomy.groundY);
-  const origin = useMemo(() => new THREE.Vector3(0, PLATE_FLOOR_Y + lift, 0), [lift]);
+  const origin = useMemo(
+    () => new THREE.Vector3(0, PLATE_FLOOR_Y + lift, 0),
+    [lift],
+  );
 
   const materials = useMemo(
     () => ({
-      ghost: new THREE.MeshStandardMaterial({ color: "#fff1bd", roughness: 0.6, transparent: true, opacity: 0.55, depthWrite: false }),
-      invalid: new THREE.MeshStandardMaterial({ color: "#ff5a4f", roughness: 0.6, transparent: true, opacity: 0.5, depthWrite: false }),
-      remove: new THREE.MeshBasicMaterial({ color: "#ff3b30", transparent: true, opacity: 0.35, depthWrite: false }),
+      ghost: new THREE.MeshStandardMaterial({
+        color: "#fff1bd",
+        roughness: 0.6,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+      }),
+      invalid: new THREE.MeshStandardMaterial({
+        color: "#ff5a4f",
+        roughness: 0.6,
+        transparent: true,
+        opacity: 0.5,
+        depthWrite: false,
+      }),
+      remove: new THREE.MeshBasicMaterial({
+        color: "#ff3b30",
+        transparent: true,
+        opacity: 0.35,
+        depthWrite: false,
+      }),
     }),
     [],
   );
-  useEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
+  useEffect(
+    () => () => Object.values(materials).forEach((m) => m.dispose()),
+    [materials],
+  );
 
   // ---------- Piezas que se pondrían con el click ----------
   const drafts = useMemo<Draft[]>(() => {
     let draft: Draft | null = null;
-    if (tool.kind === "chizito" && design.parts.length === 0) draft = placeTorso(tool.type, orientation);
+    if (tool.kind === "chizito" && design.parts.length === 0)
+      draft = placeTorso(tool.type, orientation);
     else if (tool.kind === "palito" && hover?.kind === "surface") {
       const host = design.parts.find((p) => p.id === hover.partId);
       if (host?.kind === "chizito")
-        draft = placePalito(tool.type, hover.point, hover.normal, orientation, chizitoCapsule(host), hover.lateral);
-    }
-    else if (tool.kind === "chizito" && hover?.kind === "tip")
-      draft = placeChizitoOnTip(tool.type, hover.point, hover.tangent, orientation);
+        draft = placePalito(
+          tool.type,
+          hover.point,
+          hover.normal,
+          orientation,
+          chizitoCapsule(host),
+          hover.lateral,
+        );
+    } else if (tool.kind === "chizito" && hover?.kind === "tip")
+      draft = placeChizitoOnTip(
+        tool.type,
+        hover.point,
+        hover.tangent,
+        orientation,
+      );
     if (!draft) return [];
     if (!symmetry) return [draft];
     draft = snapToCenter(draft);
     return needsMirror(draft) ? [draft, mirrorDraft(draft)] : [draft];
   }, [tool, design, hover, orientation, symmetry]);
 
-  const problem = useMemo(() => (drafts.length ? placementProblem(design, drafts) : null), [design, drafts]);
+  const problem = useMemo(
+    () => (drafts.length ? placementProblem(design, drafts) : null),
+    [design, drafts],
+  );
   const ghosts = useMemo<Part[]>(
-    () => drafts.map((d, i) => ({ ...d, id: `ghost${i}`, seed: ghostSeed + i * 7919 }) as Part),
+    () =>
+      drafts.map(
+        (d, i) =>
+          ({ ...d, id: `ghost${i}`, seed: ghostSeed + i * 7919 }) as Part,
+      ),
     [drafts, ghostSeed],
   );
 
@@ -117,10 +170,17 @@ export default function BuilderScene({
     const turn = touch ? "Girar" : "R";
     if (design.parts.length === 0) {
       return tool.kind === "chizito"
-        ? { text: `${touch ? "Tocá" : "Hacé click"} para poner el cuerpo · ${turn}: ${ORIENTATION_NAMES.torso[orientation]}`, error: false }
+        ? {
+            text: `${touch ? "Tocá" : "Hacé click"} para poner el cuerpo · ${turn}: ${ORIENTATION_NAMES.torso[orientation]}`,
+            error: false,
+          }
         : { text: "Empezá por un chizito: va a ser el cuerpo.", error: false };
     }
-    if (tool.kind === "borrar") return { text: `${touch ? "Tocá" : "Click en"} una pieza para sacarla.`, error: false };
+    if (tool.kind === "borrar")
+      return {
+        text: `${touch ? "Tocá" : "Click en"} una pieza para sacarla.`,
+        error: false,
+      };
     if (tool.kind === "palito") {
       return {
         text:
@@ -130,7 +190,7 @@ export default function BuilderScene({
       };
     }
     return {
-      text: `${touch ? "Tocá" : "Pasá por"} la punta libre de un palito para ensartar el chizito · ${turn}: ${ORIENTATION_NAMES.ensartado[orientation]}`,
+      text: `${touch ? "Tocá" : "Pasá por"} la punta libre de un palito para colocar el chizito · ${turn}: ${ORIENTATION_NAMES.ensartado[orientation]}`,
       error: false,
     };
   }, [problem, design.parts.length, tool.kind, orientation]);
@@ -144,19 +204,36 @@ export default function BuilderScene({
       const part = design.parts.find((p) => p.id === partId);
       if (!part) return setHover(null);
       const point = e.point.clone().sub(origin);
-      if (tool.kind === "borrar") return setHover({ kind: "part", partId: part.id });
+      if (tool.kind === "borrar")
+        return setHover({ kind: "part", partId: part.id });
       if (tool.kind === "palito" && part.kind === "chizito") {
         // la normal de la cápsula, no la del triángulo: los grumos no desvían el palito
         const anchor = surfaceAnchor(chizitoCapsule(part), point);
         // la derecha de la cámara sobre el piso: las patas se separan según el mouse en pantalla
-        const lateral = new THREE.Vector3().setFromMatrixColumn(e.camera.matrixWorld, 0).setY(0).normalize();
-        return setHover({ kind: "surface", partId: part.id, point: anchor.point, normal: anchor.normal, lateral });
+        const lateral = new THREE.Vector3()
+          .setFromMatrixColumn(e.camera.matrixWorld, 0)
+          .setY(0)
+          .normalize();
+        return setHover({
+          kind: "surface",
+          partId: part.id,
+          point: anchor.point,
+          normal: anchor.normal,
+          lateral,
+        });
       }
       if (tool.kind === "chizito" && part.kind === "palito") {
         const ends = freeEnds(design, part);
         if (!ends.length) return setHover(null);
-        const end = ends.reduce((best, x) => (x.point.distanceTo(point) < best.point.distanceTo(point) ? x : best));
-        return setHover({ kind: "tip", partId: part.id, point: end.point, tangent: end.tangent });
+        const end = ends.reduce((best, x) =>
+          x.point.distanceTo(point) < best.point.distanceTo(point) ? x : best,
+        );
+        return setHover({
+          kind: "tip",
+          partId: part.id,
+          point: end.point,
+          tangent: end.tangent,
+        });
       }
       setHover(null);
     },
@@ -186,7 +263,10 @@ export default function BuilderScene({
       if (!part) return;
       const mirror = symmetry ? findMirror(design, part) : null;
       const gone = new Set([part.id, mirror?.id].filter(Boolean));
-      let next: DollDesign = { ...design, parts: design.parts.filter((p) => !gone.has(p.id)) };
+      let next: DollDesign = {
+        ...design,
+        parts: design.parts.filter((p) => !gone.has(p.id)),
+      };
       // lo que queda suelto se cae con la pieza
       const loose = new Set(analyze(next).loose);
       next = { ...next, parts: next.parts.filter((p) => !loose.has(p.id)) };
@@ -219,8 +299,12 @@ export default function BuilderScene({
     [commit],
   );
 
-  const hovered = hover?.kind === "part" ? design.parts.find((p) => p.id === hover.partId) : null;
-  const hoveredMirror = hovered && symmetry ? findMirror(design, hovered) : null;
+  const hovered =
+    hover?.kind === "part"
+      ? design.parts.find((p) => p.id === hover.partId)
+      : null;
+  const hoveredMirror =
+    hovered && symmetry ? findMirror(design, hovered) : null;
 
   return (
     <>
@@ -235,7 +319,12 @@ export default function BuilderScene({
         />
 
         {ghosts.map((g) => (
-          <Piece key={g.id} part={g} material={problem ? materials.invalid : materials.ghost} ghost />
+          <Piece
+            key={g.id}
+            part={g}
+            material={problem ? materials.invalid : materials.ghost}
+            ghost
+          />
         ))}
 
         {[hovered, hoveredMirror].map(
@@ -263,7 +352,19 @@ export default function BuilderScene({
       <group position={ORIGIN}>
         <FrontArrow />
         {symmetry && (
-          <Line points={[[0, 0.003, -1.1], [0, 0.003, 1.1]]} color="#3a2a14" lineWidth={1} transparent opacity={0.25} dashed dashSize={0.04} gapSize={0.03} />
+          <Line
+            points={[
+              [0, 0.003, -1.1],
+              [0, 0.003, 1.1],
+            ]}
+            color="#3a2a14"
+            lineWidth={1}
+            transparent
+            opacity={0.25}
+            dashed
+            dashSize={0.04}
+            gapSize={0.03}
+          />
         )}
       </group>
     </>
@@ -286,9 +387,18 @@ function FrontArrow() {
   }, []);
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <mesh geometry={geometry} position={[0, 0.002, 0.95]} rotation-x={-Math.PI / 2} raycast={() => null}>
-      <meshBasicMaterial color="#3a2a14" transparent opacity={0.22} depthWrite={false} />
+    <mesh
+      geometry={geometry}
+      position={[0, 0.002, 0.95]}
+      rotation-x={-Math.PI / 2}
+      raycast={() => null}
+    >
+      <meshBasicMaterial
+        color="#3a2a14"
+        transparent
+        opacity={0.22}
+        depthWrite={false}
+      />
     </mesh>
   );
 }
-

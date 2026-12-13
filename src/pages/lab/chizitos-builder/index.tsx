@@ -1,9 +1,24 @@
 import { Canvas } from "@react-three/fiber";
 import { Perf } from "r3f-perf";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import AnatomyPanel from "../../../components/Chizitos/anatomy/AnatomyPanel";
-import type { BuilderStatus, BuilderTool } from "../../../components/Chizitos/builder/BuilderScene";
-import { BuilderPanel, BuilderRail, type BuilderToolsProps } from "../../../components/Chizitos/builder/BuilderToolbar";
+import type {
+  BuilderStatus,
+  BuilderTool,
+} from "../../../components/Chizitos/builder/BuilderScene";
+import {
+  BuilderPanel,
+  BuilderRail,
+  type BuilderToolsProps,
+} from "../../../components/Chizitos/builder/BuilderToolbar";
 import {
   displayName,
   emptyDesign,
@@ -12,23 +27,54 @@ import {
   randomName,
   saveDesign,
 } from "../../../components/Chizitos/builder/history";
-import { ORIENTATION_NAMES, type Orientation } from "../../../components/Chizitos/builder/placement";
-import FightHud, { type Callout, type HudIntro } from "../../../components/Chizitos/fight/FightHud";
+import {
+  ORIENTATION_NAMES,
+  type Orientation,
+} from "../../../components/Chizitos/builder/placement";
+import FightHud, {
+  type Callout,
+  type HudIntro,
+} from "../../../components/Chizitos/fight/FightHud";
 import { planMoves } from "../../../components/Chizitos/fight/moves";
-import { moveLabels, PlayerController } from "../../../components/Chizitos/fight/player";
+import {
+  moveLabels,
+  PlayerController,
+} from "../../../components/Chizitos/fight/player";
 import { generateRival } from "../../../components/Chizitos/fight/rival";
-import type { EndReason, FightEvent, FightSetup } from "../../../components/Chizitos/fight/sim";
+import type {
+  EndReason,
+  FightEvent,
+  FightSetup,
+} from "../../../components/Chizitos/fight/sim";
 import { fightSound } from "../../../components/Chizitos/fight/sound";
-import LookDevStage, { type LabView } from "../../../components/Chizitos/lookdev/LookDevStage";
-import { analyze, type Anatomy, type AttackKind } from "../../../components/Chizitos/model/anatomy";
-import { CHIZITO_ORDER, PALITO_ORDER } from "../../../components/Chizitos/model/catalog";
-import { reseed, type DollDesign } from "../../../components/Chizitos/model/design";
+import LookDevStage, {
+  type LabView,
+} from "../../../components/Chizitos/lookdev/LookDevStage";
+import {
+  analyze,
+  type Anatomy,
+  type AttackKind,
+} from "../../../components/Chizitos/model/anatomy";
+import {
+  CHIZITO_ORDER,
+  PALITO_ORDER,
+} from "../../../components/Chizitos/model/catalog";
+import {
+  reseed,
+  type DollDesign,
+} from "../../../components/Chizitos/model/design";
 import { PRESETS } from "../../../components/Chizitos/model/presets";
 import { hashSeed } from "../../../components/Chizitos/model/rng";
 import { buildRig } from "../../../components/Chizitos/rig/buildRig";
 import { FALL_TIME, TIP_TIME } from "../../../components/Chizitos/rig/fall";
 import { BACKGROUND } from "../../../components/Chizitos/scene/lighting";
-import { Button, Divider, Hint, IconButton, Section } from "../../../components/Chizitos/ui/controls";
+import {
+  Button,
+  Divider,
+  Hint,
+  IconButton,
+  Section,
+} from "../../../components/Chizitos/ui/controls";
 import {
   IconDesign,
   IconDice,
@@ -37,8 +83,15 @@ import {
   IconStats,
   IconWalk,
 } from "../../../components/Chizitos/ui/icons";
-import { SMALL_QUERY, TOUCH_QUERY, useMediaQuery } from "../../../components/Chizitos/ui/media";
-import Sidebar, { ModeSelector, type Mode } from "../../../components/Chizitos/ui/Sidebar";
+import {
+  SMALL_QUERY,
+  TOUCH_QUERY,
+  useMediaQuery,
+} from "../../../components/Chizitos/ui/media";
+import Sidebar, {
+  ModeSelector,
+  type Mode,
+} from "../../../components/Chizitos/ui/Sidebar";
 import TouchStick from "../../../components/Chizitos/ui/TouchStick";
 
 const DEV = import.meta.env.DEV;
@@ -47,12 +100,14 @@ const DEV = import.meta.env.DEV;
  * El panel de r3f-perf cuesta (en una gráfica integrada, ~12 ms por cuadro):
  * solo en desarrollo y pidiéndolo con `?perf` en la URL.
  */
-const SHOW_PERF = DEV && new URLSearchParams(window.location.search).has("perf");
+const SHOW_PERF =
+  DEV && new URLSearchParams(window.location.search).has("perf");
 
 /** Medidor de fps liviano: siempre en desarrollo; publicado, con `?fps`. */
 const SHOW_FPS = DEV || new URLSearchParams(window.location.search).has("fps");
 
-const DESCRIPTION = "Muñecos de chizitos y palitos que pelean. Texturas, luz y animación procedurales.";
+const DESCRIPTION =
+  "Muñecos de chizitos y palitos que pelean. Texturas, luz y animación procedurales.";
 
 const HIT_TEXT: Record<AttackKind, string> = {
   piña: "¡Piña!",
@@ -109,7 +164,9 @@ const randomSeed = () => Math.floor(Math.random() * 1e9);
 
 /** `?rival=123` en la URL repite un rival. */
 function initialRivalSeed() {
-  const param = Number(new URLSearchParams(window.location.search).get("rival"));
+  const param = Number(
+    new URLSearchParams(window.location.search).get("rival"),
+  );
   return Number.isFinite(param) && param > 0 ? param : randomSeed();
 }
 
@@ -131,7 +188,13 @@ function Delayed({ ms, children }: { ms: number; children: ReactNode }) {
 }
 
 /** Aviso en el medio de la escena (no hay muñeco para mover o pelear). */
-function Notice({ children, onDesign }: { children: ReactNode; onDesign: () => void }) {
+function Notice({
+  children,
+  onDesign,
+}: {
+  children: ReactNode;
+  onDesign: () => void;
+}) {
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center pr-3 pl-[4.5rem] md:px-4">
       <div className="pointer-events-auto flex max-w-xs flex-col items-center gap-3 rounded-2xl bg-white/85 p-4 text-center text-sm text-neutral-800 shadow-lg backdrop-blur-md">
@@ -158,7 +221,9 @@ export default function ChizitosBuilder() {
   const small = useMediaQuery(SMALL_QUERY);
   const touch = useMediaQuery(TOUCH_QUERY);
   // en celulares arranca cerrada (riel de íconos) para dejar la escena libre
-  const [sidebarOpen, setSidebarOpen] = useState(() => !window.matchMedia(SMALL_QUERY).matches);
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => !window.matchMedia(SMALL_QUERY).matches,
+  );
   const [statsOpen, setStatsOpen] = useState(false);
   /** En pantallas chicas la barra abierta tapa la escena: se cierra al elegir algo. */
   const closeIfSmall = useCallback(() => {
@@ -178,12 +243,20 @@ export default function ChizitosBuilder() {
   const built = history.present;
   const builtParts = built.parts;
   // el nombre no cambia la anatomía: escribirlo no vuelve a analizar el muñeco
-  const builtAnatomy = useMemo(() => analyze({ version: 1, name: "", parts: builtParts }), [builtParts]);
+  const builtAnatomy = useMemo(
+    () => analyze({ version: 1, name: "", parts: builtParts }),
+    [builtParts],
+  );
   useEffect(() => saveDesign(built), [built]);
 
-  const [tool, setTool] = useState<BuilderTool>({ kind: "chizito", type: CHIZITO_ORDER[0] });
+  const [tool, setTool] = useState<BuilderTool>({
+    kind: "chizito",
+    type: CHIZITO_ORDER[0],
+  });
   // la R de cada herramienta por separado: acostar el cuerpo no deja al palito en "pata"
-  const [orientations, setOrientations] = useState<Record<keyof typeof ORIENTATION_NAMES, Orientation>>({
+  const [orientations, setOrientations] = useState<
+    Record<keyof typeof ORIENTATION_NAMES, Orientation>
+  >({
     torso: 0,
     palito: 0,
     ensartado: 0,
@@ -192,14 +265,26 @@ export default function ChizitosBuilder() {
   const [status, setStatus] = useState<BuilderStatus | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
 
-  const handleChange = useCallback((design: DollDesign) => dispatch({ type: "set", design }), []);
+  const handleChange = useCallback(
+    (design: DollDesign) => dispatch({ type: "set", design }),
+    [],
+  );
   // qué está girando la R: el cuerpo (primer chizito), el palito o el chizito ensartado
   const orientationKey: keyof typeof ORIENTATION_NAMES | null =
-    tool.kind === "palito" ? "palito" : tool.kind === "chizito" ? (builtParts.length === 0 ? "torso" : "ensartado") : null;
+    tool.kind === "palito"
+      ? "palito"
+      : tool.kind === "chizito"
+        ? builtParts.length === 0
+          ? "torso"
+          : "ensartado"
+        : null;
   const orientation = orientationKey ? orientations[orientationKey] : 0;
   const rotate = useCallback(() => {
     if (!orientationKey) return;
-    setOrientations((o) => ({ ...o, [orientationKey]: ((o[orientationKey] + 1) % 3) as Orientation }));
+    setOrientations((o) => ({
+      ...o,
+      [orientationKey]: ((o[orientationKey] + 1) % 3) as Orientation,
+    }));
   }, [orientationKey]);
   const builtName = built.name;
   const loadTemplate = useCallback(
@@ -235,7 +320,9 @@ export default function ChizitosBuilder() {
   const freeMoves = useMemo(() => {
     if (mode !== "libre" || !standsBuilt) return [];
     const loose = new Set(builtAnatomy.loose);
-    const design = loose.size ? { ...built, parts: built.parts.filter((p) => !loose.has(p.id)) } : built;
+    const design = loose.size
+      ? { ...built, parts: built.parts.filter((p) => !loose.has(p.id)) }
+      : built;
     const anatomy = loose.size ? analyze(design) : builtAnatomy;
     const rig = buildRig(design, anatomy);
     const moves = planMoves(rig, design);
@@ -261,7 +348,10 @@ export default function ChizitosBuilder() {
   const [soundOn, setSoundOn] = useState(() => !fightSound.muted);
   // el rival depende del presupuesto del jugador: se genera solo al pelear
   const rival = useMemo(
-    () => (mode === "pelear" && canFightBuilt ? generateRival(rivalSeed, builtAnatomy) : null),
+    () =>
+      mode === "pelear" && canFightBuilt
+        ? generateRival(rivalSeed, builtAnatomy)
+        : null,
     [mode, canFightBuilt, rivalSeed, builtAnatomy],
   );
   const fightSetup = useMemo<FightSetup | null>(
@@ -277,17 +367,23 @@ export default function ChizitosBuilder() {
     [rival, built, rivalSeed, fightRound, introKind],
   );
   const fightSubtitles = useMemo<[string, string]>(
-    () => [describeFighter(builtAnatomy), rival ? describeFighter(rival.anatomy) : ""],
+    () => [
+      describeFighter(builtAnatomy),
+      rival ? describeFighter(rival.anatomy) : "",
+    ],
     [builtAnatomy, rival],
   );
-  const restartFight = useCallback((change?: { rival?: boolean; full?: boolean }) => {
-    if (change?.rival) setRivalSeed(randomSeed());
-    setIntroKind(change?.rival || change?.full ? "completa" : "corta");
-    // siempre desde un click: el navegador deja arrancar el audio
-    fightSound.unlock();
-    setFightRound((r) => r + 1);
-    setFightHud(FRESH_FIGHT);
-  }, []);
+  const restartFight = useCallback(
+    (change?: { rival?: boolean; full?: boolean }) => {
+      if (change?.rival) setRivalSeed(randomSeed());
+      setIntroKind(change?.rival || change?.full ? "completa" : "corta");
+      // siempre desde un click: el navegador deja arrancar el audio
+      fightSound.unlock();
+      setFightRound((r) => r + 1);
+      setFightHud(FRESH_FIGHT);
+    },
+    [],
+  );
   const calloutKey = useRef(0);
   const handleFightEvent = useCallback((e: FightEvent) => {
     const callout = (text: string, big = false): Callout => ({
@@ -298,9 +394,17 @@ export default function ChizitosBuilder() {
     if (e.type === "intro") {
       setFightHud((h) => ({ ...h, intro: e.step }));
     } else if (e.type === "phase" && e.phase === "pelea") {
-      setFightHud((h) => ({ ...h, intro: "go", callout: callout("¡A pelear!", true) }));
+      setFightHud((h) => ({
+        ...h,
+        intro: "go",
+        callout: callout("¡A pelear!", true),
+      }));
     } else if (e.type === "hit") {
-      const text = e.crumbled ? "¡Se desmigajó!" : e.broke ? "¡Se partió!" : HIT_TEXT[e.kind];
+      const text = e.crumbled
+        ? "¡Se desmigajó!"
+        : e.broke
+          ? "¡Se partió!"
+          : HIT_TEXT[e.kind];
       setFightHud((h) => ({ ...h, health: e.health, callout: callout(text) }));
     } else if (e.type === "end") {
       setFightHud((h) => ({
@@ -335,20 +439,28 @@ export default function ChizitosBuilder() {
   const anatomyOwn = presetIndex < 0 && built.parts.length > 0;
   const sample = Math.max(presetIndex, 0);
   // El análisis depende solo de la forma: las seeds cambian los grumos, no la anatomía
-  const anatomy = useMemo(() => (anatomyOwn ? builtAnatomy : analyze(PRESETS[sample])), [anatomyOwn, builtAnatomy, sample]);
-  const design = useMemo(() => (anatomyOwn ? built : reseed(PRESETS[sample], batch)), [anatomyOwn, built, sample, batch]);
+  const anatomy = useMemo(
+    () => (anatomyOwn ? builtAnatomy : analyze(PRESETS[sample])),
+    [anatomyOwn, builtAnatomy, sample],
+  );
+  const design = useMemo(
+    () => (anatomyOwn ? built : reseed(PRESETS[sample], batch)),
+    [anatomyOwn, built, sample, batch],
+  );
 
   // ---------- Teclado ----------
   useEffect(() => {
     if (mode !== "diseno" && mode !== "libre") return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
+      if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName))
+        return;
       const key = e.key.toLowerCase();
       if (mode === "libre") {
         // 1 a n eligen el golpe (el click lo tira)
         if (e.ctrlKey || e.metaKey || e.altKey) return;
-        if (/^[1-9]$/.test(key) && Number(key) <= freeMoves.length) setSelectedMove(Number(key) - 1);
+        if (/^[1-9]$/.test(key) && Number(key) <= freeMoves.length)
+          setSelectedMove(Number(key) - 1);
         return;
       }
       if ((e.ctrlKey || e.metaKey) && key === "z") {
@@ -388,7 +500,13 @@ export default function ChizitosBuilder() {
         }
       : mode === "libre"
         ? canMoveBuilt
-          ? { kind: "libre", design: built, anatomy: builtAnatomy, player, debug: feetDebug }
+          ? {
+              kind: "libre",
+              design: built,
+              anatomy: builtAnatomy,
+              player,
+              debug: feetDebug,
+            }
           : { kind: "vacio" }
         : mode === "pelear"
           ? fightSetup
@@ -461,11 +579,17 @@ export default function ChizitosBuilder() {
     const n = freeMoves.length;
     panel = (
       <>
-        <Section title="Golpes" aside={n > 1 ? `teclas 1–${n}` : n === 1 ? "tecla 1" : undefined}>
+        <Section
+          title="Golpes"
+          aside={n > 1 ? `teclas 1–${n}` : n === 1 ? "tecla 1" : undefined}
+        >
           {!canMoveBuilt ? (
             <Hint>Todavía no armaste un muñeco.</Hint>
           ) : !standsBuilt ? (
-            <Hint>Tu muñeco es inestable: se cae y no puede pegar. Arreglalo en Diseño.</Hint>
+            <Hint>
+              Tu muñeco es inestable: se cae y no puede pegar. Arreglalo en
+              Diseño.
+            </Hint>
           ) : n === 0 ? (
             <Hint>No tiene con qué pegar.</Hint>
           ) : (
@@ -478,12 +602,16 @@ export default function ChizitosBuilder() {
                       onClick={() => setSelectedMove(i)}
                       aria-pressed={i === selected}
                       className={`flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm font-medium transition-colors ${
-                        i === selected ? "bg-neutral-900 text-white shadow" : "text-neutral-800 hover:bg-white/80"
+                        i === selected
+                          ? "bg-neutral-900 text-white shadow"
+                          : "text-neutral-800 hover:bg-white/80"
                       }`}
                     >
                       <kbd
                         className={`grid h-6 w-6 shrink-0 place-items-center rounded-md font-sans text-xs font-bold ${
-                          i === selected ? "bg-white/20" : "bg-white ring-1 ring-neutral-900/10"
+                          i === selected
+                            ? "bg-white/20"
+                            : "bg-white ring-1 ring-neutral-900/10"
                         }`}
                       >
                         {i + 1}
@@ -505,24 +633,39 @@ export default function ChizitosBuilder() {
         </Section>
         {standsBuilt && (
           <Section title="Caminar">
-            <Hint>{touch ? "Con el joystick de abajo." : "Con WASD o las flechas."}</Hint>
+            <Hint>
+              {touch ? "Con el joystick de abajo." : "Con WASD o las flechas."}
+            </Hint>
             {/* herramientas para revisar la marcha: publicadas no aparecen */}
             {DEV && (
               <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-2xl border border-dashed border-neutral-900/20 p-1">
-                <Button icon={<IconWalk />} active={autoWalk} onClick={() => setAutoWalk((a) => !a)}>
+                <Button
+                  icon={<IconWalk />}
+                  active={autoWalk}
+                  onClick={() => setAutoWalk((a) => !a)}
+                >
                   Paseo solo
                 </Button>
-                <Button active={feetDebug} onClick={() => setFeetDebug((d) => !d)}>
+                <Button
+                  active={feetDebug}
+                  onClick={() => setFeetDebug((d) => !d)}
+                >
                   Pies
                 </Button>
-                <span className="px-1 text-[10px] leading-tight text-neutral-500">solo en desarrollo</span>
+                <span className="px-1 text-[10px] leading-tight text-neutral-500">
+                  solo en desarrollo
+                </span>
               </div>
             )}
           </Section>
         )}
         <div className="grid gap-1.5">
           {canMoveBuilt && (
-            <Button icon={<IconStats />} active={statsOpen} onClick={toggleStats}>
+            <Button
+              icon={<IconStats />}
+              active={statsOpen}
+              onClick={toggleStats}
+            >
               Estadísticas
             </Button>
           )}
@@ -546,7 +689,9 @@ export default function ChizitosBuilder() {
             aria-label={`${m.label} (${i + 1})`}
             title={`${m.label} (${i + 1})`}
             className={`flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl leading-none transition-colors ${
-              i === selected ? "bg-neutral-900 text-white shadow" : "text-neutral-800 hover:bg-white/80"
+              i === selected
+                ? "bg-neutral-900 text-white shadow"
+                : "text-neutral-800 hover:bg-white/80"
             }`}
           >
             <span className="text-base font-bold">{i + 1}</span>
@@ -555,7 +700,12 @@ export default function ChizitosBuilder() {
         ))}
         {n > 0 && <Divider />}
         {DEV && standsBuilt && (
-          <IconButton label="Paseo solo" toggle active={autoWalk} onClick={() => setAutoWalk((a) => !a)}>
+          <IconButton
+            label="Paseo solo"
+            toggle
+            active={autoWalk}
+            onClick={() => setAutoWalk((a) => !a)}
+          >
             <IconWalk />
           </IconButton>
         )}
@@ -566,12 +716,17 @@ export default function ChizitosBuilder() {
     panel = (
       <>
         <Section title="Tu luchador">
-          <p className="truncate font-semibold text-neutral-900">{displayName(built)}</p>
+          <p className="truncate font-semibold text-neutral-900">
+            {displayName(built)}
+          </p>
           <Hint>{notStanding ?? describeFighter(builtAnatomy)}</Hint>
         </Section>
         <div className="grid gap-1.5">
           {canFightBuilt ? (
-            <Button icon={<IconDice />} onClick={() => restartFight({ rival: true })}>
+            <Button
+              icon={<IconDice />}
+              onClick={() => restartFight({ rival: true })}
+            >
               Otro rival
             </Button>
           ) : (
@@ -586,7 +741,10 @@ export default function ChizitosBuilder() {
     rail = (
       <>
         {canFightBuilt && (
-          <IconButton label="Otro rival" onClick={() => restartFight({ rival: true })}>
+          <IconButton
+            label="Otro rival"
+            onClick={() => restartFight({ rival: true })}
+          >
             <IconDice />
           </IconButton>
         )}
@@ -597,8 +755,9 @@ export default function ChizitosBuilder() {
     panel = (
       <>
         <Hint>
-          Lo que el análisis deduce de la forma: miembros por color, rodillas, huesos, torso, cabeza, centro de masa y
-          apoyos. Sirve para revisar por qué un muñeco camina, salta o se cae, y qué golpes tiene.
+          Lo que el análisis deduce de la forma: miembros por color, rodillas,
+          huesos, torso, cabeza, centro de masa y apoyos. Sirve para revisar por
+          qué un muñeco camina, salta o se cae, y qué golpes tiene.
         </Hint>
         <Section title="Muñeco">
           <div className="grid gap-1">
@@ -611,14 +770,21 @@ export default function ChizitosBuilder() {
               {displayName(built)} (el tuyo)
             </Button>
             {PRESETS.map((preset, i) => (
-              <Button key={preset.name} active={!anatomyOwn && i === sample} onClick={() => setPresetIndex(i)} className="justify-start">
+              <Button
+                key={preset.name}
+                active={!anatomyOwn && i === sample}
+                onClick={() => setPresetIndex(i)}
+                className="justify-start"
+              >
                 {preset.name}
               </Button>
             ))}
           </div>
         </Section>
         <div className="grid gap-1.5">
-          {!anatomyOwn && <Button onClick={() => setBatch((b) => b + 1)}>Otra tanda</Button>}
+          {!anatomyOwn && (
+            <Button onClick={() => setBatch((b) => b + 1)}>Otra tanda</Button>
+          )}
           <Button active={overlay} onClick={() => setOverlay((o) => !o)}>
             Esqueleto
           </Button>
@@ -640,12 +806,17 @@ export default function ChizitosBuilder() {
   const stats =
     mode === "anatomia"
       ? { design, anatomy, closable: false }
-      : statsOpen && ((mode === "diseno" && built.parts.length > 0) || (mode === "libre" && canMoveBuilt))
+      : statsOpen &&
+          ((mode === "diseno" && built.parts.length > 0) ||
+            (mode === "libre" && canMoveBuilt))
         ? { design: built, anatomy: builtAnatomy, closable: true }
         : null;
 
   return (
-    <div className="relative h-full w-full flex-1" style={{ background: BACKGROUND }}>
+    <div
+      className="relative h-full w-full flex-1"
+      style={{ background: BACKGROUND }}
+    >
       <title>chizitos-builder | *.lab /rnz0_</title>
       <meta name="description" content={DESCRIPTION} />
       <meta property="og:title" content="*.lab /rnz0_" />
@@ -676,7 +847,8 @@ export default function ChizitosBuilder() {
         <div
           className="pointer-events-none absolute inset-0"
           style={{
-            background: "radial-gradient(ellipse at center, transparent 50%, rgba(40,25,10,0.14) 100%)",
+            background:
+              "radial-gradient(ellipse at center, transparent 50%, rgba(40,25,10,0.14) 100%)",
           }}
         />
 
@@ -689,7 +861,9 @@ export default function ChizitosBuilder() {
 
         {!ready && (
           <div className="absolute inset-0 flex items-center justify-center">
-            <span className="animate-pulse text-sm font-medium tracking-wide text-neutral-700">Abriendo la bolsa…</span>
+            <span className="animate-pulse text-sm font-medium tracking-wide text-neutral-200">
+              Cargando…
+            </span>
           </div>
         )}
 
@@ -724,7 +898,9 @@ export default function ChizitosBuilder() {
               <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center pr-3 pl-[4.5rem] md:bottom-5 md:px-4">
                 <p
                   className={`max-w-xl rounded-2xl px-3 py-1.5 text-center text-xs backdrop-blur-sm md:text-sm ${
-                    status.error ? "bg-red-600/90 text-white" : "bg-white/75 text-neutral-800"
+                    status.error
+                      ? "bg-red-600/90 text-white"
+                      : "bg-white/75 text-neutral-800"
                   }`}
                 >
                   {status.text}
@@ -738,7 +914,10 @@ export default function ChizitosBuilder() {
                 <div className="absolute inset-x-0 bottom-3 z-10 flex justify-center pr-3 pl-[4.5rem] md:bottom-5 md:px-4">
                   <div className="flex flex-col items-center gap-2 rounded-2xl bg-white/85 p-3 text-center text-sm text-neutral-800 shadow-lg backdrop-blur-md sm:flex-row sm:gap-3 sm:py-2 sm:pr-2 sm:pl-4">
                     <p>
-                      <span className="font-semibold">Tu muñeco es inestable.</span> Para moverlo y pelear tiene que mantener el equilibrio.
+                      <span className="font-semibold">
+                        Tu muñeco es inestable.
+                      </span>{" "}
+                      Para moverlo y pelear tiene que mantener el equilibrio.
                     </p>
                     <Button primary icon={<IconDesign />} onClick={goDesign}>
                       Ir a Diseño
@@ -749,17 +928,25 @@ export default function ChizitosBuilder() {
             )}
 
             {/* Modo libre: el golpe elegido (con mouse) o los controles táctiles */}
-            {mode === "libre" && standsBuilt && freeMoves.length > 0 && !touch && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-5 z-10 flex justify-center px-4">
-                <p className="rounded-2xl bg-white/75 px-3 py-1.5 text-sm text-neutral-800 backdrop-blur-sm">
-                  <span className="font-semibold">{freeMoves[selected].label}</span> · click para pegar · WASD para caminar
-                </p>
-              </div>
-            )}
+            {mode === "libre" &&
+              standsBuilt &&
+              freeMoves.length > 0 &&
+              !touch && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-5 z-10 flex justify-center px-4">
+                  <p className="rounded-2xl bg-white/75 px-3 py-1.5 text-sm text-neutral-800 backdrop-blur-sm">
+                    <span className="font-semibold">
+                      {freeMoves[selected].label}
+                    </span>{" "}
+                    · click para pegar · WASD para caminar
+                  </p>
+                </div>
+              )}
             {mode === "libre" && standsBuilt && touch && (
               <>
                 <div className="absolute bottom-6 left-4 z-10">
-                  <TouchStick onChange={(forward, turn) => player.setStick(forward, turn)} />
+                  <TouchStick
+                    onChange={(forward, turn) => player.setStick(forward, turn)}
+                  />
                 </div>
                 {freeMoves.length > 0 && (
                   <button
@@ -768,7 +955,9 @@ export default function ChizitosBuilder() {
                     className="absolute right-5 bottom-8 z-10 flex h-20 w-20 touch-none flex-col items-center justify-center rounded-full bg-neutral-900/85 text-white shadow-lg transition-transform select-none active:scale-95"
                   >
                     <span className="text-sm font-bold">¡Pegar!</span>
-                    <span className="max-w-16 truncate text-[10px] opacity-80">{freeMoves[selected].label}</span>
+                    <span className="max-w-16 truncate text-[10px] opacity-80">
+                      {freeMoves[selected].label}
+                    </span>
                   </button>
                 )}
               </>
@@ -776,7 +965,10 @@ export default function ChizitosBuilder() {
 
             {hasSound && (
               <div className="absolute top-3 right-3 z-20 hidden rounded-2xl bg-white/60 p-1 shadow-sm backdrop-blur-md md:block">
-                <IconButton label={soundOn ? "Silenciar" : "Activar el sonido"} onClick={toggleSound}>
+                <IconButton
+                  label={soundOn ? "Silenciar" : "Activar el sonido"}
+                  onClick={toggleSound}
+                >
                   {soundOn ? <IconSoundOn /> : <IconSoundOff />}
                 </IconButton>
               </div>
@@ -786,13 +978,17 @@ export default function ChizitosBuilder() {
               // celulares: abajo, al lado del riel; desktop: arriba a la derecha (debajo del sonido si está)
               <div
                 className={`absolute right-2 bottom-2 left-[4.5rem] z-20 flex max-h-[55%] md:right-3 md:bottom-auto md:left-auto md:w-72 ${
-                  hasSound ? "md:top-[4.5rem] md:max-h-[calc(100%-5.5rem)]" : "md:top-3 md:max-h-[calc(100%-1.5rem)]"
+                  hasSound
+                    ? "md:top-[4.5rem] md:max-h-[calc(100%-5.5rem)]"
+                    : "md:top-3 md:max-h-[calc(100%-1.5rem)]"
                 }`}
               >
                 <AnatomyPanel
                   design={stats.design}
                   anatomy={stats.anatomy}
-                  onClose={stats.closable ? () => setStatsOpen(false) : undefined}
+                  onClose={
+                    stats.closable ? () => setStatsOpen(false) : undefined
+                  }
                 />
               </div>
             )}
@@ -806,9 +1002,17 @@ export default function ChizitosBuilder() {
                   <ModeSelector
                     mode={mode}
                     onMode={changeMode}
-                    disabled={canFightBuilt ? undefined : { pelear: `${notStanding} Para pelear tiene que ser estable.` }}
+                    disabled={
+                      canFightBuilt
+                        ? undefined
+                        : {
+                            pelear: `${notStanding} Para pelear tiene que ser estable.`,
+                          }
+                    }
                   />
-                  {!canFightBuilt && <Hint>Pelear se habilita cuando tu muñeco es estable.</Hint>}
+                  {!canFightBuilt && (
+                    <Hint>Pelear se habilita cuando tu muñeco es estable.</Hint>
+                  )}
                 </div>
               }
               rail={rail}
