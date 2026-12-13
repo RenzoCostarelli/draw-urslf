@@ -27,4 +27,10 @@ export const labProjects: LabProject[] = [
     description: "MediaPipe | detección de gestos.",
     href: "/lab/draw-urslf",
   },
+  {
+    id: "chizitos-builder",
+    title: "chizitos-builder",
+    description: "WebGL | muñecos de chizitos y palitos (en construcción).",
+    href: "/lab/chizitos-builder",
+  },
 ];

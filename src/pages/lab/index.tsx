@@ -12,7 +12,7 @@ export default function Lab() {
         content="Laboratorio de exploración digital."
       />
       <div>
-        <h1 className="text-2xl text-neutral-50">*.lab</h1>
+        <h1 className="text-2xl text-neutral-50 px-2">*.lab</h1>
         <div className="flex flex-col gap-2 py-4 px-2">
           {labProjects.map((project) => (
             <LabCard

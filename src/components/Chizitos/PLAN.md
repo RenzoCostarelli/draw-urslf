@@ -1,0 +1,198 @@
+# Plan: `/lab/chizitos-builder`
+
+Juego WebGL: el usuario arma un muñeco con chizitos y palitos (como en los cumpleaños infantiles) y después ese muñeco pelea contra otro. Todo en 3D, con luz realista, texturas procedurales y animación procedural que sale de la forma de cada muñeco.
+
+**Estado (2026-12-13):** fases 0 a 5 hechas (setup, look-dev, anatomía, constructor, animación procedural y pelea). **Pendiente: la textura del chizito todavía no convence al usuario** ("aún no está ahí"); se retoma después. Lo siguiente es la fase 6 (pulido).
+
+---
+
+## Decisiones tomadas
+
+| Tema | Decisión |
+|---|---|
+| Ruta | `/lab/chizitos-builder` |
+| Catálogo | **3 chizitos** (gordo, fino, corto) y **4 palitos** (corto, curvo, grueso, quebrado). El primero de cada lista es el de por defecto. Cada tipo se puede repetir, con un límite total de piezas. (2026-12-13: se sacó el palito largo por demasiado largo y el chizito normal pasó a llamarse fino; los diseños guardados se migran al cargar.) |
+| Geometría | Procedural por ahora. Más adelante el usuario modela los chizitos en Blender y reemplazan la geometría con la misma API. |
+| Pelea | **Pelean solos (IA contra IA)**. Se mantiene una interfaz de controlador común para sumar control del jugador después. |
+| Física | **Sin Rapier.** Física propia y liviana para el KO y los escombros (mejor control del gamefeel y sin ~1.5 MB de WASM). |
+| Escala | 1 unidad = 10 cm (la misma del rig de estudio, así sombras y bias se reusan). |
+| `chizito.glb` (raíz) | Solo referencia de proporciones: tiene 3 copias superpuestas del muñeco, un esqueleto humano de Rigify y materiales procedurales de Blender que no se exportan. |
+
+### Cómo tienen que verse (feedback del usuario)
+
+- **Chizito:** espuma de maíz inflada, **amarillo pálido / crema** (no naranja). Cápsula lisa de **ancho casi constante**, a lo sumo un estrangulamiento muy leve. Poros visibles y un **brillo aceitoso con destellos chiquitos**.
+  - Se descartó: grumos y burbujas con paredes (parecía pollo frito), domos parejos (cáscara de limón), polvo tipo Cheeto naranja, formas irregulares.
+- **Palito:** sin sal. El de todos los días es el **corto: 0.65 × un chizito fino** (2.9 cm), con una punta quebrada. Los otros son algo más largos (grueso 0.75×, curvo 0.85×, quebrado 0.9×) y **ninguno llega a 1.25×** (el largo que había antes, que resultó demasiado largo).
+- **Chizito por defecto:** el gordo (el cuerpo de casi todos los muñecos).
+
+---
+
+## Lo que ya existe
+
+```
+src/pages/lab/chizitos-builder/index.tsx   página full-screen (Canvas, loader, pestañas Piezas/Anatomía)
+src/components/Chizitos/
+  model/catalog.ts            tipos y medidas del catálogo (fuente de verdad); tipos renombrados o sacados
+  model/design.ts             DollDesign (piezas con transform), designBuilder, reseed
+  model/shapes.ts             cápsula del chizito y eje del palito (con bisagra) en espacio del muñeco
+  model/anatomy.ts            analyze(): grafo, torso, cabeza, miembros, masa, apoyo, ataques, stats
+  model/presets.ts            5 muñecos de muestra (alturas calculadas desde el largo de las patas); el primero es la referencia de los stats
+  model/rng.ts                RNG con seed, Perlin 3D, fBm
+  geometry/chizitoGeometry.ts icosfera → cápsula (área pareja), estrangulamientos, ovalado
+  geometry/palitoGeometry.ts  tubo sobre arco, puntas redondeadas o partidas (miga), bisagra
+  geometry/plateGeometry.ts   plato de cartón plisado (el ring)
+  textures/*.ts               espuma, corteza, papel (DataTextures generadas en CPU)
+  materials/shaderPatch.ts    varios parches onBeforeCompile por material
+  materials/foamMaterial.ts   triplanar, cavidad, SSS falso, destellos de aceite
+  materials/windowLight.ts    sol por una ventana con sombra del marco
+  assets.ts                   genera y cachea texturas y materiales compartidos
+  scene/                      Studio (luces), PartyTable, Effects (N8AO, tone mapping, SMAA), calidad automática (quality.ts, QualityMonitor)
+  pieces/                     <Chizito>, <Palito>, <Doll design>
+  anatomy/                    capa de debug (AnatomyOverlay), escena y panel de la vista Anatomía
+  builder/placement.ts        dónde va cada pieza, espejo, imanes, puntas libres, validación (sin React)
+  builder/history.ts          deshacer/rehacer y guardado en localStorage
+  builder/BuilderScene.tsx    mouse sobre el muñeco, fantasmas, borrar, prueba de caída
+  builder/BuilderToolbar.tsx  piezas (íconos SVG), girar, simetría, deshacer, muestras, probar
+  rig/buildRig.ts             segmentos rígidos (cuerpo, miembros, huesos) con pivotes; datos de las patas
+  rig/motor.ts                DollMotor: marcha, saltos, arrastre y resortes por frame (sin React)
+  rig/fall.ts                 cómo cae un muñeco que no se para (constructor y sandbox)
+  rig/MotionSandbox.tsx       pestaña Mover: aplica la pose por refs; teclado y paseo automático
+  fight/colliders.ts          cadenas de cápsulas de las piezas, puntos más cercanos entre segmentos
+  fight/physics.ts            cuerpos rígidos caseros (escombros, KO, fuera del plato) y migas
+  fight/moves.ts              golpes desde los ataques: segmento, fases, duraciones, alcance, direcciones
+  fight/fighter.ts            Fighter: diseño que se rompe, rig/motor, golpe en curso, vida por pieza
+  fight/ai.ts                 IA por utilidad (FighterController)
+  fight/rival.ts              rival con seed sobre plantillas, con presupuesto parecido
+  fight/sim.ts                FightSim: golpes barridos, daño, reacciones, fin, cámara, piezas a dibujar
+  fight/FightScene.tsx        escena: piezas por matriz, migas instanciadas, cámara que encuadra y tiembla
+  fight/FightHud.tsx          vida, avisos de golpes y resultado (HTML)
+  lookdev/                    escena de prueba: catálogo + muñeco de referencia; LookDevStage elige la vista
+```
+
+- El diseño admite piezas dañadas: `PalitoPart.span` (el pedazo que queda de un palito partido, en fracciones del largo; posición y orientación siguen siendo las del entero) y `ChizitoPart.bites` (mordidas en espacio local). `palitoAxis`, `analyze` y la geometría las respetan; el constructor nunca las usa.
+
+- Pestaña **Armar** (la principal): el constructor, con el panel de anatomía en vivo.
+- Pestaña **Mover**: el muñeco armado o una muestra, con WASD/flechas o paseando solo; "Pies" muestra los apoyos (verde), los pies en el aire (naranja) y su lugar ideal.
+- Pestaña **Pelear**: el muñeco armado (si se para) o una muestra contra un rival generado. Vida de los dos, avisos de cada golpe, resultado con "Revancha" y "Otro rival". `?rival=123` en la URL repite un rival. En desarrollo, `window.__fight` es la simulación (y `sim.followCamera = false` suelta la cámara).
+- Pestaña **Piezas**: el catálogo y el muñeco de referencia. Botones "Otra tanda" (nuevas seeds) y "Nombres".
+- Pestaña **Anatomía**: elegir uno de los 5 presets, ver el esqueleto deducido (miembros por color, codo/rodilla, huesos, torso, cabeza, centro de masa, apoyos) y el panel con locomoción, equilibrio, stats y ataques.
+- Se agregó `postprocessing` como dependencia directa (misma versión que ya estaba) para `ToneMappingMode.NEUTRAL`.
+- Card en el lab: "en construcción".
+
+### Problemas conocidos y pendientes
+
+- **Textura del chizito:** la última versión (amarillo pálido, poros, brillo aceitoso con destellos procedurales en el shader) todavía no está bien según el usuario. Referencias que mandó: chizitos argentinos amarillo crema, espuma porosa con agujeritos, brillo aceitoso con destellos chiquitos. Se retoma después de la fase 2.
+- **Desenfoque:** se sacó (2026-12-13, lo pidió el usuario). El `DepthOfField` de `postprocessing` dejaba un halo rosado y además corría siempre, aunque estuviera apagado.
+- En sombra el amarillo del chizito puede tirar a lima por la luz de relleno fría.
+
+---
+
+## Próximas fases
+
+### Fase 2: anatomía (TS puro, sin React) — HECHA
+
+`analyze(design) → Anatomy`, re-ejecutable en plena pelea cuando algo se rompe. Las uniones se deducen de la geometría (una punta o un tramo de palito dentro de la cápsula de un chizito). Probado con los 5 presets:
+
+| Preset | Resultado |
+|---|---|
+| De la foto | camina, equilibrio dinámico; 2 piernas, 2 brazos, cuello → cabeza |
+| Cuadrúpedo | camina, estable; 4 piernas, cola, cuello → cabeza |
+| Trípode con maza | camina, estable; 3 piernas, brazo con maza, brazo con codo |
+| Gusano | rueda, estable; 2 antenas, columna de 3 chizitos |
+| Pogo | salta, equilibrio dinámico; 1 pierna, 2 brazos, cabeza |
+
+Detalles de la implementación (lo que sigue describe el diseño original):
+
+- **Datos:** `DollDesign = { version, name, parts }`. Chizitos = nodos, palitos = aristas. Palito clavado por las dos puntas = hueso (cuello); con una punta libre = apéndice.
+- **Clasificación:** torso (chizito más grande cerca del centro de masa), cabeza (chizito unido arriba), piernas (apuntan abajo y tocan el piso), brazos (laterales), antenas (arriba), cola (atrás). Palito con un chizito en la punta = **maza**.
+- **Física:** masa (el chizito es ~10× más liviano por volumen que el palito), centro de masa, polígono de apoyo, momento de inercia por miembro.
+- **Stats con presupuesto:** vida (volumen de chizitos), estabilidad (apoyo / altura del centro de masa), velocidad (largo de pierna × frecuencia de paso / peso), alcance, golpe (masa de la punta × largo).
+- **Locomoción derivada:** 2+ piernas camina; 1 salta; 0 rueda o se arrastra; centro de masa fuera del apoyo = "no se para".
+- **Debug:** overlay con miembros por color, centro de masa y polígono de apoyo.
+
+### Fase 3: constructor — HECHA
+
+Cómo quedó:
+- Primer chizito: click en cualquier lado pone el cuerpo en el centro (R: parado, acostado de costado, acostado hacia adelante).
+- Palito: se clava donde está el mouse sobre un chizito. R cambia el modo: **sale derecho** (normal de la cápsula, enganchada a los ejes a < 12°), **pata** (sale por abajo del chizito; la separación sale de cuánto se corre el mouse a los costados *en pantalla*, porque desde arriba solo se ve el costado del chizito: sobre el centro sale una pata al medio, hacia el borde se separan hasta 0.55 r; cuanto más juntas, más derechas, de 2° a 9°) u **horizontal**. Sobre una tapa, a < 55° del eje, sale del polo: un click arriba del cuerpo da un cuello derecho.
+- Chizito: se ensarta en la punta libre de un palito (R: alineado, cruzado, cruzado al revés).
+- Simetría en X (por defecto): espejo con giro extra en Y para que la curva de los palitos quede del mismo lado; imán al centro (< 2.5 mm del plano); las piezas centradas no se duplican.
+- Validación: máximo 6 chizitos y 10 palitos; chizitos que se pisan; palitos que se cruzan afuera de los chizitos (adentro está permitido). El fantasma se pone rojo y el mensaje dice por qué.
+- Sacar: saca la pieza, su espejo y lo que quede suelto. Deshacer/rehacer (Ctrl+Z, Ctrl+Shift+Z), teclas 1–9 para las piezas, Supr para sacar.
+- Guardado automático en localStorage; "Muestras…" carga los presets.
+- Probar: cae al plato con rebote; si está en equilibrio dinámico se bambolea; si se cae, vuelca alrededor del borde de apoyo hasta que alguna pieza toca el plato.
+
+Quedó para el pulido: la bandeja de copetín dentro de la escena (hoy los íconos son SVG en HTML), miniaturas 3D, radar de stats (hoy barras), ajustar el ángulo de la bisagra del quebrado al armar.
+
+Diseño original:
+- Bandeja de copetín en la escena con los compartimientos del catálogo + tira HTML con miniaturas 3D y stats al pasar el mouse.
+- Clavar palito: raycast al chizito → punto y normal, preview fantasma, entra ~30%, se orienta dentro de un cono.
+- Ensartar chizito en la punta libre de un palito. Simetría en X por defecto. Deshacer / rehacer.
+- Validación en vivo (superposición, límite de piezas, ¿se para?), radar de stats, botón "Probar", guardado en localStorage.
+- El muñeco de referencia de [lookdev/LookDevScene.tsx](lookdev/LookDevScene.tsx) pasa a ser un preset.
+
+### Fase 4: animación procedural (sandbox) — HECHA
+
+Cómo quedó:
+- **Rig:** recorrido desde el torso; cada palito decide si es parte del segmento actual, un miembro (gira sobre su salida del chizito) o un hueso (segmento hijo con lo que cuelga). Pose aplicada por refs, sin re-render.
+- **Camina:** pies apoyados fijos; altura, cabeceo y rolido del cuerpo por mínimos cuadrados (cada cadera a su largo de pata del pie) con regularización de la inclinación y suavizado. Paso en arco cuando el pie se aleja 0.26 L de su lugar ideal (0.04 L quieto, para acomodarse), duración 0.24·√(L/0.42) s, nunca con un vecino en el aire ni más de la mitad de las patas a la vez: 2 patas alternan, 4 trotan en diagonal, 3 de a una. El pie cae adelante del lugar ideal (velocidad × duración).
+- **El cuerpo no va más rápido que sus patas:** si un pie apoyado se atrasa más de 0.3 L, frena y gira más despacio (sin esto el cuadrúpedo se desplomaba); los pasos de pies muy atrasados son más rápidos; el cuerpo nunca baja más de 0.2 L.
+- **Rodilla (quebrado):** se dobla al levantar el pie. Sin IK de dos huesos todavía.
+- **Salta:** saltitos parabólicos que cubren también el tiempo apoyado; quieto, péndulo invertido sobre el pie (el cuerpo se acomoda para que el pie no se mueva) y un saltito de equilibrio cada ~2.6 s.
+- **Se arrastra:** impulsos a 1.5 Hz con serpenteo; los resortes de la columna propagan la onda.
+- **Resortes:** brazos, antenas, colas, cuello y columna reaccionan a la aceleración del cuerpo (filtrada), frecuencia 2.4·√(0.42/L) Hz (×0.65 con chizito en la punta), más un vaivén leve en reposo.
+- Velocidad máxima desde el stat de velocidad (0.3 u/s el de referencia); giro 1.6 rad/s.
+- Muñeco que no se para: queda tirado en la pose de la caída y no se mueve.
+
+Diseño original:
+- Rig: jerarquía de Object3D desde el grafo; cada palito pivota en su inserción.
+- **Marcha tipo compás** (los palitos no tienen rodilla): pies apoyados fijos; altura, cabeceo y rolido del cuerpo se resuelven para que |cadera − pie| = L. Paso en arco cuando el pie ideal se aleja más de un umbral ∝ L; duración ∝ √L. Fases alternadas por ángulo.
+- **Quebrado:** la bisagra es una rodilla o un codo → cinemática inversa de 2 huesos en ese miembro.
+- Movimiento secundario con resortes (frecuencia ∝ 1/√largo, más lenta con chizito en la punta). Idle: respiración y balanceo.
+- Probar con 5 formas distintas manejando el muñeco con teclado (solo para el sandbox).
+
+### Fase 5: pelea (autobattler) — HECHA
+
+Cómo quedó:
+- **Golpes** (`fight/moves.ts`): cada ataque de `analyze()` es un segmento del rig que gira sobre su pivote, con carga → golpe → seguimiento → vuelta; las duraciones salen de `attack.windup` (∝ √inercia). Piña: gancho desde el costado. Mazazo: de arriba hacia abajo. Cabezazo: el cuello se echa atrás y el cuerpo se tira adelante. Patada (3+ patas): la pata queda retenida fuera de la marcha. Coletazo: saltito y vuelta entera. Embestida (sin otro ataque): salto hacia adelante con todo el cuerpo. Durante la carga el golpe apunta al lado más cercano del chizito del rival; contra un blanco bajo (un gusano) el cuerpo se agacha más.
+- **Al conectar**, el miembro se frena donde pegó y vuelve (no atraviesa); pausa de impacto de 50–100 ms y temblor de cámara (`setViewOffset`, no pelea con OrbitControls).
+- **Hitboxes**: cadenas de cápsulas de las piezas reales (el chizito una cápsula, el palito 5 tramos sobre su eje), barridas entre el frame anterior y este en subpasos.
+- **Daño por pieza**: impulso = masa del miembro × velocidad de cierre en el punto de contacto. Un chizito pierde espuma (0.6 cm³ por g·u/s, a lo sumo el 28 % del chizito por golpe: hacen falta 4), le queda una mordida (cráter de borde desmigajado, más claro adentro) y tira migas; sin espuma se desmigaja. Un palito junta esfuerzo (impulso × distancia a donde está clavado) y se parte al pasar 1.4e5·r³, entre la salida del chizito y el golpe (el quebrado, por la bisagra). Lo que queda suelto se cae como cuerpo rígido y se re-corre `analyze()`: renguea (2 patas → salta en una), pierde el ataque o queda una maza tirada. La pieza que pega también sufre un poco (30 %).
+- **Reacción**: empujón y ladeo (resorte) según masa y estabilidad; los pies apoyados se quedan y la marcha los alcanza (trastabilla). Un golpe fuerte corta la carga del otro.
+- **Fin**: KO si se desmigaja el chizito del cuerpo, no se para o le queda < 15 % de vida (se desarma pieza por pieza, cámara lenta ×0.25); fuera del plato si un golpe lo lleva más allá de r = 1.42 (sale entero, dando vueltas, y cae en el mantel); por puntos a los 90 s. El ganador festeja con saltitos.
+- **Física casera** (`fight/physics.ts`): impulsos secuenciales con rozamiento, plato como función de altura (fondo, pared, labio, mesa), choques entre cadenas de cápsulas, las piezas que arrancan encimadas no chocan hasta separarse, cuerpos dormidos. Gravedad bajada a 40 u/s². Migas: partículas con rebote en dos `InstancedMesh` (espuma y miga de palito) con los mismos materiales; el parche de espuma y el de la ventana ahora tienen en cuenta `instanceMatrix`.
+- **Separación**: las huellas (cápsula del torso sobre el piso) no se encastran, y las piezas que se meten en el otro se empujan de a poco. Caminar contra el otro no lo saca del plato: solo los golpes.
+- **IA por utilidad** (`fight/ai.ts`): atacar (golpe listo, a tiro de la pieza más cercana del rival y de frente; los fuertes puntúan más), acercarse, retroceder (poca vida, recién golpeado o demasiado encima; no contra el borde) y rodear. Carácter por seed (agresividad, reflejos). Si se traba acercándose 1.5 s, pega con lo que más llega. `FighterController` es la interfaz para sumar al jugador.
+- **Rival** (`fight/rival.ts`): plantillas bípedo, cuadrúpedo, trípode, pogo y gusano con tipos y ángulos al azar; se descartan los que no se paran, tienen piezas encimadas o no pegan (80 % sirve), y se elige el de presupuesto de stats más parecido al del jugador. ~10 ms.
+- **Medido** en 40 peleas con lados alternados: 20/20 por lado, muestras 22 vs rivales 18; 32 KO, 4 fuera del plato, 4 por puntos; mediana 30 s (9–91 s). Una pelea entera simulada sin dibujar tarda ~0.2–0.5 ms por frame.
+
+Quedó para el pulido: los escombros no chocan con los muñecos en pie; en los golpes la bisagra del quebrado usa el ángulo del diseño (no el animado); la huella del cuerpo es solo el torso (dos cuadrúpedos de costado pueden encimar las patas); la mordida se lee algo oscura por el AO.
+
+Diseño original:
+- Ataques derivados de miembros: anticipación → golpe → seguimiento → recuperación, duración ∝ momento de inercia (piña, mazazo, cabezazo, coletazo, patada, embestida).
+- Hitboxes = cápsulas reales de las piezas, barridas entre frames.
+- Daño por pieza: el palito **se parte** (la mitad cae, se re-corre `analyze()`: renguea o pierde el ataque); el chizito **se desmigaja**.
+- Reacción: impulso según estabilidad. Fin por KO o fuera del plato; KO con física casera (las piezas se desarman sobre la mesa) y cámara lenta.
+- IA por utilidad (distancia del mejor ataque, cooldown, retirada con poca vida, azar). Rival generado con seed sobre plantillas, con presupuesto similar.
+- Cámara que encuadra a los dos, temblor en golpes; migas con InstancedMesh; HUD de vida.
+
+### Fase 6: pulido
+
+- Intro "VS" y transiciones con GSAP (skill `threejs-gsap-animation`).
+- Sonido de crujido procedural con WebAudio (ruido filtrado, sin assets).
+- Compartir muñeco por URL (ya existe `?rival=`); video para la card del lab.
+
+---
+
+## Notas técnicas
+
+- **Parches de shader:** usar siempre `addShaderPatch` ([materials/shaderPatch.ts](materials/shaderPatch.ts)); Three.js admite un solo `onBeforeCompile` y la luz de ventana y la espuma tocan el mismo shader. `patchText` avisa en desarrollo si un chunk cambió.
+- **Luz:** el sol tiene que dominar sobre el ambiente (ver `LIGHT` en [scene/lighting.ts](scene/lighting.ts)); con mucho ambiente las sombras desaparecen y el plato se lava.
+- **Texturas:** se generan una vez detrás del loader (dos frames de espera) y se cachean; en pantallas táctiles van a la mitad de resolución.
+- **Verificación visual:** Chrome headless con la GPU real vía CDP (script `shot.mjs`, temporal) para sacar capturas con zoom y rotación de OrbitControls. Ojo: cortar la salida con `Select-Object -First` mata el proceso antes de capturar, y `--user-data-dir` tiene que ser una ruta absoluta (con una relativa Chrome no abre el puerto).
+- **Probar la pelea sin dibujar:** con el dev server andando, en cualquier página `await import("/src/components/Chizitos/fight/sim.ts")` y avanzar un `FightSim` con `step(1/60)` hasta el evento `end` (Vite sirve los módulos TS). Así se midieron duración, resultados y sesgo de lado.
+- **Rendimiento (2026-12-13):** medido con Chrome headless en esta notebook (Ryzen 9 + RTX 3060 + gráfica integrada AMD). Por defecto Windows le da a Chrome la **integrada**: ahí la escena iba a ~20 fps en pantalla de alta densidad, con la 3060 a 300–500. Para el desarrollo, poner Chrome en "Alto rendimiento" (Configuración de Windows > Pantalla > Gráficos) y verificar en `chrome://gpu`.
+  - Lo caro era el postproceso, no los polígonos: N8AO en "high" (64 muestras por píxel) se llevaba ~19 ms por cuadro en la integrada; el panel de r3f-perf, ~12 ms (ahora solo con `?perf`); el desenfoque corría aunque estuviera apagado. El softbox (`RectAreaLight`) cuesta ~4 ms en la integrada a DPR 2 y se dejó (el usuario quiere ver capturas antes de sacarlo). La sombra de 4096 costaba ~2 ms y se dejó por las penumbras.
+  - **Calidad automática** (`scene/quality.ts`, `QualityMonitor` con `PerformanceMonitor` de drei): alta (DPR hasta 1.5, AO "medium" a media resolución: igual a la vista que "high" y cuesta un cuarto), media (DPR 1, AO "performance") y baja (DPR 0.8, sin AO). En pantallas táctiles arranca en media. No toca luces ni sombras (no recompila shaders).
+  - Resultado en la integrada a DPR 2: Piezas de 29 a 50 fps, Pelear de 19 a 41 (y el automático baja a media: ~120). La malla del chizito bajó de 0.8 a 1.2 mm por arista (un gordo pasó de ~11 500 a ~5000 triángulos) sin cambio visible.
+  - Lo que se midió y no hacía falta tocar: la validación del constructor (`placementProblem`) tarda ~0.8 ms por movimiento del mouse y el raycast menos de 1 ms. `frameloop="demand"` en las pestañas quietas no se usó: el monitor de calidad mediría 0 fps con la escena quieta y bajaría el nivel sin motivo.
