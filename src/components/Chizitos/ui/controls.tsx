@@ -8,6 +8,7 @@ export function IconButton({
   active,
   toggle,
   disabled,
+  compact,
   children,
 }: {
   label: string;
@@ -18,6 +19,8 @@ export function IconButton({
   /** Es un interruptor: avisa si está prendido. */
   toggle?: boolean;
   disabled?: boolean;
+  /** En celulares, 36 px en vez de 44 (barras con muchos botones). */
+  compact?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -28,7 +31,9 @@ export function IconButton({
       aria-label={label}
       aria-pressed={toggle ? !!active : undefined}
       title={shortcut ? `${label} (${shortcut})` : label}
-      className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl transition-colors disabled:opacity-30 ${
+      className={`grid shrink-0 place-items-center rounded-xl transition-colors disabled:opacity-30 ${
+        compact ? "h-9 w-9 md:h-11 md:w-11" : "h-11 w-11"
+      } ${
         active ? "bg-neutral-900 text-white shadow" : "text-neutral-800 hover:bg-white/80"
       }`}
     >

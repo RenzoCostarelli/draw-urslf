@@ -30,8 +30,14 @@ const clamp = THREE.MathUtils.clamp;
 
 export class PlayerController implements FighterController {
   readonly keys = new Set<string>();
-  /** Joystick táctil: avanzar y girar, de −1 a 1. */
-  readonly stick: MotorInput = { forward: 0, turn: 0 };
+  /**
+   * Joystick táctil: hacia dónde empuja el pulgar en pantalla (x a la derecha,
+   * y hacia arriba, largo hasta 1). Es relativo a la cámara: el muñeco gira
+   * hacia ese lado y camina (no es un control de tanque como WASD).
+   */
+  readonly stick = { x: 0, y: 0 };
+  /** Hacia dónde mira la cámara sobre el piso (x, z normalizado): lo pone la escena en cada cuadro. */
+  readonly view = { x: 0, z: -1 };
   autoWalk = false;
   /** Golpe elegido (índice en `fighter.moves`). */
   selected = 0;
@@ -47,10 +53,18 @@ export class PlayerController implements FighterController {
     this.autoWalk = on;
   }
 
-  /** Joystick táctil (sin tocar: 0, 0). */
-  setStick(forward: number, turn: number) {
-    this.stick.forward = forward;
-    this.stick.turn = turn;
+  /** Joystick táctil: dirección en pantalla, x a la derecha e y hacia arriba (sin tocar: 0, 0). */
+  setStick(x: number, y: number) {
+    this.stick.x = x;
+    this.stick.y = y;
+  }
+
+  /** Hacia dónde mira la cámara (cualquier vector; se usa su proyección sobre el piso). */
+  setView(x: number, z: number) {
+    const len = Math.hypot(x, z);
+    if (len < 1e-6) return;
+    this.view.x = x / len;
+    this.view.z = z / len;
   }
 
   /** Tira el golpe elegido (o el que se pida). */
@@ -62,15 +76,16 @@ export class PlayerController implements FighterController {
   /** Suelta todo (al perder el foco o cambiar de muñeco). */
   release() {
     this.keys.clear();
-    this.stick.forward = 0;
-    this.stick.turn = 0;
+    this.stick.x = 0;
+    this.stick.y = 0;
     this.pending = null;
   }
 
   decide(self: Fighter, _foe: Fighter | null, dt: number): FighterIntent {
     const has = (list: string[]) => list.some((k) => this.keys.has(k));
-    let forward = clamp((has(KEYS.forward) ? 1 : 0) - (has(KEYS.back) ? 1 : 0) + this.stick.forward, -1, 1);
-    let turn = clamp((has(KEYS.left) ? 1 : 0) - (has(KEYS.right) ? 1 : 0) + this.stick.turn, -1, 1);
+    let forward = clamp((has(KEYS.forward) ? 1 : 0) - (has(KEYS.back) ? 1 : 0), -1, 1);
+    let turn = clamp((has(KEYS.left) ? 1 : 0) - (has(KEYS.right) ? 1 : 0), -1, 1);
+    if (forward === 0 && turn === 0 && (this.stick.x !== 0 || this.stick.y !== 0)) ({ forward, turn } = this.stickInput(self.motor));
     if (this.autoWalk && forward === 0 && turn === 0) ({ forward, turn } = wanderInput(self.motor, this.wander, dt));
 
     let attack: number | null = null;
@@ -83,6 +98,29 @@ export class PlayerController implements FighterController {
       }
     }
     return { forward, turn, attack };
+  }
+
+  /**
+   * Joystick relativo a la cámara: arriba es "hacia adentro de la pantalla",
+   * a la derecha es la derecha de la cámara. El muñeco gira hacia esa
+   * dirección y camina; si tiene que darse vuelta, casi no avanza hasta mirar
+   * para ese lado (no camina para atrás).
+   */
+  private stickInput(motor: DollMotor): MotorInput {
+    const { x, y } = this.stick;
+    const amount = Math.min(Math.hypot(x, y), 1);
+    // la derecha de la cámara sobre el piso
+    const rx = -this.view.z;
+    const rz = this.view.x;
+    const dx = rx * x + this.view.x * y;
+    const dz = rz * x + this.view.z * y;
+    let diff = Math.atan2(dx, dz) - motor.yaw;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    return {
+      turn: clamp(diff * 2.5, -1, 1),
+      // de frente, todo lo que empuja el pulgar; de costado o de espaldas, gira casi en el lugar
+      forward: amount * clamp((Math.cos(diff) + 0.2) / 1.2, 0.1, 1),
+    };
   }
 }
 

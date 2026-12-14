@@ -84,6 +84,7 @@ import {
 } from "../../../components/Chizitos/ui/controls";
 import {
   IconDesign,
+  IconClose,
   IconDice,
   IconHelp,
   IconSoundOff,
@@ -231,7 +232,7 @@ function ControlsHelp({ touch, moves }: { touch: boolean; moves: number }) {
   const keys = moves > 1 ? `1–${moves}` : "1";
   const rows: [string, string][] = touch
     ? [
-        ["Joystick", "caminar"],
+        ["Joystick", "caminar hacia ese lado"],
         ["¡Pegar! o tocar la escena", "tirar el golpe elegido"],
         ["Arrastrar", "girar la cámara"],
         ["Pellizcar", "acercar o alejar"],
@@ -518,19 +519,32 @@ export default function ChizitosBuilder() {
     setSoundOn(!soundOn);
   }, [soundOn]);
 
+  // a dónde vuelve "Terminar pelea": el modo desde el que se entró a pelear
+  const beforeFight = useRef<Mode>("diseno");
   const changeMode = useCallback(
     (next: Mode) => {
       // si no se para, no pelea (el selector ya lo tiene deshabilitado)
       if (next === "pelear" && !canFightBuilt) return;
       // siempre desde un click: el navegador deja arrancar el audio (la caída del modo libre suena)
       fightSound.unlock();
+      if (next === "pelear" && mode !== "pelear") beforeFight.current = mode;
       setMode(next);
       if (next === "pelear") restartFight({ full: true });
       closeIfSmall();
     },
-    [canFightBuilt, restartFight, closeIfSmall],
+    [canFightBuilt, restartFight, closeIfSmall, mode],
   );
   const goDesign = useCallback(() => changeMode("diseno"), [changeMode]);
+  // durante la pelea no hay menú (no se cambia nada a mitad): se sale con este botón o con Esc
+  const endFight = useCallback(() => changeMode(beforeFight.current), [changeMode]);
+  useEffect(() => {
+    if (mode !== "pelear") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") endFight();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mode, endFight]);
 
   // ---------- Anatomía (solo en desarrollo): qué deduce el análisis de tu muñeco o de una muestra ----------
   // presetIndex −1: tu muñeco (si está vacío, la primera muestra)
@@ -822,46 +836,8 @@ export default function ChizitosBuilder() {
         {soundIcon}
       </>
     );
-  } else if (mode === "pelear") {
-    panel = (
-      <>
-        <Section title="Tu luchador">
-          <p className="truncate font-semibold text-neutral-900">
-            {displayName(built)}
-          </p>
-          <Hint>{notStanding ?? describeFighter(builtAnatomy)}</Hint>
-        </Section>
-        <div className="grid gap-1.5">
-          {canFightBuilt ? (
-            <Button
-              icon={<IconDice />}
-              onClick={() => restartFight({ rival: true })}
-            >
-              Otro rival
-            </Button>
-          ) : (
-            <Button primary icon={<IconDesign />} onClick={goDesign}>
-              Ir a Diseño
-            </Button>
-          )}
-          {soundButton}
-        </div>
-      </>
-    );
-    rail = (
-      <>
-        {canFightBuilt && (
-          <IconButton
-            label="Otro rival"
-            onClick={() => restartFight({ rival: true })}
-          >
-            <IconDice />
-          </IconButton>
-        )}
-        {soundIcon}
-      </>
-    );
   } else if (mode === "anatomia") {
+    // (Pelear no tiene panel: durante la pelea no hay menú, solo "Terminar pelea")
     panel = (
       <>
         <Hint>
@@ -1004,7 +980,9 @@ export default function ChizitosBuilder() {
             )}
 
             {/* Diseño: sacar, girar, simetría, deshacer y rehacer, arriba al centro */}
-            {mode === "diseno" && <BuilderActions {...builderTools} />}
+            {mode === "diseno" && (
+              <BuilderActions {...builderTools} sidebarOpen={sidebarOpen && !small} />
+            )}
 
             {/* Diseño: ayuda o por qué no se puede poner la pieza */}
             {mode === "diseno" && status && (
@@ -1045,7 +1023,7 @@ export default function ChizitosBuilder() {
               <>
                 <div className="absolute bottom-6 left-4 z-10">
                   <TouchStick
-                    onChange={(forward, turn) => player.setStick(forward, turn)}
+                    onChange={(x, y) => player.setStick(x, y)}
                   />
                 </div>
                 {freeMoves.length > 0 && (
@@ -1099,6 +1077,24 @@ export default function ChizitosBuilder() {
               </div>
             )}
 
+            {/* Pelear: sin menú; arriba a la izquierda, terminar (y el sonido en celulares) */}
+            {mode === "pelear" && (
+              <div className="absolute top-2 left-2 z-30 flex gap-1 rounded-2xl bg-white/60 p-1 shadow-sm backdrop-blur-md md:top-3 md:left-3">
+                <button
+                  type="button"
+                  onClick={endFight}
+                  title="Terminar la pelea (Esc)"
+                  aria-label="Terminar la pelea"
+                  className="flex h-11 items-center gap-1.5 rounded-xl px-2.5 text-sm font-medium text-neutral-800 transition-colors hover:bg-white/80 lg:pr-3.5"
+                >
+                  <IconClose />
+                  <span className="hidden lg:inline">Terminar pelea</span>
+                </button>
+                {soundIcon}
+              </div>
+            )}
+
+            {mode !== "pelear" && (
             <Sidebar
               open={sidebarOpen}
               onOpenChange={setSidebarOpen}
@@ -1127,6 +1123,7 @@ export default function ChizitosBuilder() {
             >
               {panel}
             </Sidebar>
+            )}
 
             {nameDialog && (
               <NameDialog

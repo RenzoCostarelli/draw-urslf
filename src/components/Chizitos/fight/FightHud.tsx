@@ -145,10 +145,10 @@ export default function FightHud({ names, subtitles, health, callout, result, in
 
   return (
     <>
-      {/* en celulares deja lugar al riel de la izquierda */}
+      {/* en celulares deja lugar a «Terminar pelea» y el sonido, arriba a la izquierda */}
       <div
         ref={bars}
-        className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center gap-3 pr-3 pl-[4.5rem] opacity-0 sm:top-6 sm:gap-10 sm:px-4"
+        className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center gap-3 pr-3 pl-[6.75rem] opacity-0 sm:top-6 sm:gap-10 md:px-4"
       >
         <HealthBar name={names[0]} value={health[0]} side={0} />
         <span className="self-end pb-0.5 text-xs font-bold tracking-widest text-neutral-800/70">VS</span>
@@ -183,7 +183,7 @@ export default function FightHud({ names, subtitles, health, callout, result, in
 
       {result && (
         // arriba, debajo de la vida: no tapa lo que quedó sobre el plato
-        <div className="absolute inset-x-0 top-20 z-10 flex justify-center pr-3 pl-[4.5rem] sm:top-24 sm:px-4">
+        <div className="absolute inset-x-0 top-20 z-10 flex justify-center pr-3 pl-[6.75rem] sm:top-24 md:px-4">
           <div
             ref={resultRef}
             className="flex flex-col items-center gap-2 rounded-2xl bg-white/85 p-3 text-center opacity-0 shadow-lg backdrop-blur-md sm:flex-row sm:gap-4 sm:py-2.5 sm:pr-2.5 sm:pl-5 sm:text-left"

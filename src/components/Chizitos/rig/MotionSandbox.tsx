@@ -147,8 +147,12 @@ function PlayableDoll({ design, anatomy, player, debug }: MotionSandboxProps) {
   );
   useEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
 
-  // la simulación la avanza FightScene; acá solo las marcas de los pies
-  useFrame(() => {
+  // la simulación la avanza FightScene; acá, hacia dónde mira la cámara (el joystick
+  // táctil es relativo a ella) y las marcas de los pies
+  const view = useMemo(() => new THREE.Vector3(), []);
+  useFrame((state) => {
+    state.camera.getWorldDirection(view);
+    player.setView(view.x, view.z);
     if (debug) {
       fighter.motor.legs.forEach((s, i) => {
         const m = markers.current[i];

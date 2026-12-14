@@ -294,15 +294,27 @@ export function BuilderPanel({
  * arriba al centro de la escena, solo en Diseño (esté la barra lateral abierta
  * o cerrada). Con Seleccionar, sacar y girar actúan sobre la pieza elegida.
  */
-export function BuilderActions(props: BuilderToolsProps) {
+export function BuilderActions({
+  sidebarOpen,
+  ...props
+}: BuilderToolsProps & { sidebarOpen: boolean }) {
   const selecting = props.tool.kind === "seleccionar";
   return (
+    // Centrada en el espacio que deja la barra lateral: al lado del riel (cerrada)
+    // o del panel (abierta, desktop). En celulares, botones más chicos; si aun
+    // así no entra, se desliza de costado.
     <div
-      role="toolbar"
-      aria-label="Herramientas"
-      className="absolute top-2 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-2xl bg-white/60 p-1 shadow-sm backdrop-blur-md md:top-3"
+      className={`pointer-events-none absolute top-2 right-2 left-[4.25rem] z-10 flex justify-center md:top-3 md:right-3 ${
+        sidebarOpen ? "md:left-[17.5rem]" : "md:left-[4.75rem]"
+      }`}
     >
+      <div
+        role="toolbar"
+        aria-label="Herramientas"
+        className="pointer-events-auto flex max-w-full items-center gap-0.5 overflow-x-auto rounded-2xl bg-white/60 p-0.5 shadow-sm backdrop-blur-md [scrollbar-width:none] md:gap-1 md:p-1"
+      >
       <IconButton
+        compact
         label="Nuevo muñeco"
         disabled={props.design.parts.length === 0}
         onClick={props.onNew}
@@ -310,6 +322,7 @@ export function BuilderActions(props: BuilderToolsProps) {
         <IconPlus />
       </IconButton>
       <IconButton
+        compact
         label="Seleccionar"
         shortcut="V"
         active={selecting}
@@ -318,6 +331,7 @@ export function BuilderActions(props: BuilderToolsProps) {
         <IconSelect />
       </IconButton>
       <IconButton
+        compact
         label={selecting ? "Sacar la pieza elegida" : "Sacar piezas"}
         shortcut="Supr"
         active={props.tool.kind === "borrar"}
@@ -326,6 +340,7 @@ export function BuilderActions(props: BuilderToolsProps) {
         <IconRemove />
       </IconButton>
       <IconButton
+        compact
         label={selecting ? "Girar la pieza elegida" : "Girar la pieza"}
         shortcut="R"
         onClick={props.onRotate}
@@ -333,6 +348,7 @@ export function BuilderActions(props: BuilderToolsProps) {
         <IconRotate />
       </IconButton>
       <IconButton
+        compact
         label="Simetría"
         toggle
         active={props.symmetry}
@@ -340,8 +356,9 @@ export function BuilderActions(props: BuilderToolsProps) {
       >
         <IconMirror />
       </IconButton>
-      <Divider vertical />
+      <span className="hidden md:contents"><Divider vertical /></span>
       <IconButton
+        compact
         label="Deshacer"
         shortcut="Ctrl+Z"
         disabled={!props.canUndo}
@@ -350,6 +367,7 @@ export function BuilderActions(props: BuilderToolsProps) {
         <IconUndo />
       </IconButton>
       <IconButton
+        compact
         label="Rehacer"
         shortcut="Ctrl+Shift+Z"
         disabled={!props.canRedo}
@@ -357,6 +375,7 @@ export function BuilderActions(props: BuilderToolsProps) {
       >
         <IconRedo />
       </IconButton>
+    </div>
     </div>
   );
 }

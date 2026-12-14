@@ -6,11 +6,12 @@ const TRAVEL = 40;
 const DEAD = 0.18;
 
 /**
- * Joystick para pantallas táctiles: arriba avanza, abajo retrocede, a los
- * costados gira (como WASD). Escribe en `onChange` sin re-render: el pulgar se
- * mueve por estilo.
+ * Joystick para pantallas táctiles: dice hacia dónde empuja el pulgar (x a la
+ * derecha, y hacia arriba, largo hasta 1). Quien lo usa lo interpreta respecto
+ * de la cámara: el muñeco camina hacia ese lado de la pantalla. Escribe en
+ * `onChange` sin re-render: el pulgar se mueve por estilo.
  */
-export default function TouchStick({ onChange }: { onChange: (forward: number, turn: number) => void }) {
+export default function TouchStick({ onChange }: { onChange: (x: number, y: number) => void }) {
   const base = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLDivElement>(null);
   const pointer = useRef<number | null>(null);
@@ -25,10 +26,13 @@ export default function TouchStick({ onChange }: { onChange: (forward: number, t
       dy *= TRAVEL / len;
     }
     thumb.current!.style.transform = `translate(${dx}px, ${dy}px)`;
-    const forward = -dy / TRAVEL;
-    // girar a la izquierda es positivo
-    const turn = -dx / TRAVEL;
-    onChange(Math.abs(forward) < DEAD ? 0 : forward, Math.abs(turn) < DEAD ? 0 : turn);
+    const sx = dx / TRAVEL;
+    const sy = -dy / TRAVEL;
+    // zona muerta en el largo (no por eje): cualquier dirección arranca igual de fácil
+    const amount = Math.hypot(sx, sy);
+    if (amount < DEAD) return onChange(0, 0);
+    const k = (amount - DEAD) / (1 - DEAD) / amount;
+    onChange(sx * k, sy * k);
   };
 
   const end = (e: PointerEvent) => {
