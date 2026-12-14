@@ -1,6 +1,11 @@
 import * as THREE from "three";
 import { clamp, mulberry32, smoothstep } from "../model/rng";
-import { makeDataTexture, normalFromHeight, tileableValueNoise, toRGBA } from "./textureUtils";
+import {
+  makeDataTexture,
+  normalFromHeight,
+  tileableValueNoise,
+  toRGBA,
+} from "./textureUtils";
 
 /**
  * Madera de la mesa: tablas enteras a lo largo de v, barnizadas satinado.
@@ -71,7 +76,12 @@ function srgb(color: THREE.ColorRepresentation): [number, number, number] {
  * Rayones finos (en px): trazos cortos en cualquier dirección y unos pocos
  * largos casi a lo largo de la veta, como de arrastrar platos.
  */
-function scratchMap(W: number, H: number, pxMm: number, rng: () => number): Float32Array {
+function scratchMap(
+  W: number,
+  H: number,
+  pxMm: number,
+  rng: () => number,
+): Float32Array {
   const out = new Float32Array(W * H);
   const splat = (fx: number, fy: number, w: number) => {
     const x0 = Math.floor(fx);
@@ -82,7 +92,7 @@ function scratchMap(W: number, H: number, pxMm: number, rng: () => number): Floa
       const dx = k & 1;
       const dy = k >> 1;
       const weight = w * (dx ? tx : 1 - tx) * (dy ? ty : 1 - ty);
-      const i = (((y0 + dy) % H) + H) % H * W + ((((x0 + dx) % W) + W) % W);
+      const i = ((((y0 + dy) % H) + H) % H) * W + ((((x0 + dx) % W) + W) % W);
       if (weight > out[i]) out[i] = weight;
     }
   };
@@ -92,7 +102,7 @@ function scratchMap(W: number, H: number, pxMm: number, rng: () => number): Floa
     const long = rng() < 0.08;
     const lengthPx = (long ? 70 + rng() * 200 : 3 + rng() * 30) / pxMm;
     let angle = long ? Math.PI / 2 + (rng() - 0.5) * 0.35 : rng() * Math.PI;
-    const bend = (rng() - 0.5) * (long ? 0.3 : 1.2) / lengthPx;
+    const bend = ((rng() - 0.5) * (long ? 0.3 : 1.2)) / lengthPx;
     const strength = 0.15 + 0.85 * rng() ** 2;
     let x = rng() * W;
     let y = rng() * H;
@@ -116,16 +126,33 @@ export function createWoodTextures(o: WoodOptions): WoodTextures {
   const alongMm = o.tileAlong * MM;
   const plankMm = acrossMm / o.planks;
   const pxMm = acrossMm / W;
-  const cells = (mm: number, total: number) => Math.max(1, Math.round(total / mm));
+  const cells = (mm: number, total: number) =>
+    Math.max(1, Math.round(total / mm));
 
   // Ruidos: todos repiten con la textura
-  const warpA = tileableValueNoise(cells(26, acrossMm), cells(150, alongMm), rng);
+  const warpA = tileableValueNoise(
+    cells(26, acrossMm),
+    cells(150, alongMm),
+    rng,
+  );
   const warpB = tileableValueNoise(cells(8, acrossMm), cells(40, alongMm), rng);
   const ringJitter = tileableValueNoise(512, 1, rng);
-  const fiber = tileableValueNoise(Math.round(W / 1.5), cells(28, alongMm), rng);
+  const fiber = tileableValueNoise(
+    Math.round(W / 1.5),
+    cells(28, alongMm),
+    rng,
+  );
   const pores = tileableValueNoise(W, Math.round(H / 8), rng);
-  const clouds = tileableValueNoise(cells(70, acrossMm), cells(240, alongMm), rng);
-  const wear = tileableValueNoise(cells(140, acrossMm), cells(300, alongMm), rng);
+  const clouds = tileableValueNoise(
+    cells(70, acrossMm),
+    cells(240, alongMm),
+    rng,
+  );
+  const wear = tileableValueNoise(
+    cells(140, acrossMm),
+    cells(300, alongMm),
+    rng,
+  );
 
   const boards: Board[] = Array.from({ length: o.planks }, () => {
     const radial = rng() < 0.3;
@@ -145,7 +172,14 @@ export function createWoodTextures(o: WoodOptions): WoodTextures {
       tone: 0.86 + rng() * 0.24,
       warmth: (rng() - 0.5) * 2,
       cup: (rng() - 0.3) * 0.5,
-      knot: rng() < 0.4 ? { x: (rng() - 0.5) * 0.5 * plankMm, y: rng() * alongMm, r: 4 + rng() * 6 } : null,
+      knot:
+        rng() < 0.4
+          ? {
+              x: (rng() - 0.5) * 0.5 * plankMm,
+              y: rng() * alongMm,
+              r: 4 + rng() * 6,
+            }
+          : null,
     };
   });
 
@@ -168,7 +202,8 @@ export function createWoodTextures(o: WoodOptions): WoodTextures {
     for (let p = 0; p < o.planks; p++) {
       const b = boards[p];
       let depth = b.depth;
-      for (let k = 0; k < 3; k++) depth += b.waves[k][0] * Math.sin(TAU * (k + 1) * v + b.waves[k][1]);
+      for (let k = 0; k < 3; k++)
+        depth += b.waves[k][0] * Math.sin(TAU * (k + 1) * v + b.waves[k][1]);
       rowDepth[p] = depth * depth;
       rowPith[p] = b.pith + b.drift * Math.sin(TAU * v + b.driftPhase);
     }
@@ -238,18 +273,42 @@ export function createWoodTextures(o: WoodOptions): WoodTextures {
         knot * 0.03 -
         scr * 0.06;
 
-      const t = clamp(lateWood * 0.85 + fib * 0.22 + cl * 0.3 + knot * 0.6 + knotRing * 0.3, 0, 1);
+      const t = clamp(
+        lateWood * 0.7 + fib * 0.22 + cl * 0.3 + knot * 0.6 + knotRing * 0.3,
+        0,
+        1,
+      );
       const shade =
-        b.tone * (1 + cl * 0.12) * (1 - pore * 0.2) * (1 - bevel * 0.06) * (1 - knot * 0.35) * (1 + scr * 0.05);
+        b.tone *
+        (1 + cl * 0.12) *
+        (1 - pore * 0.2) *
+        (1 - bevel * 0.06) *
+        (1 - knot * 0.35) *
+        (1 + scr * 0.05);
       const warm = b.warmth;
       const tint0 = 1 + warm * 0.035;
       const tint2 = 1 - warm * 0.06;
       for (let k = 0; k < 3; k++) {
-        const base = (early[k] + (late[k] - early[k]) * t) * shade * (k === 0 ? tint0 : k === 2 ? tint2 : 1);
-        albedo[i * 3 + k] = clamp(base + (gapColor[k] - base) * gap * 0.85, 0, 1);
+        const base =
+          (early[k] + (late[k] - early[k]) * t) *
+          shade *
+          (k === 0 ? tint0 : k === 2 ? tint2 : 1);
+        albedo[i * 3 + k] = clamp(
+          base + (gapColor[k] - base) * gap * 0.85,
+          0,
+          1,
+        );
       }
       rough[i] = clamp(
-        0.38 + pore * 0.22 + gap * 0.45 + bevel * 0.05 + wr * 0.14 - lateWood * 0.03 + fib * 0.04 - knot * 0.06 + scr * 0.22,
+        0.6 +
+          pore * 0.22 +
+          gap * 0.45 +
+          bevel * 0.05 +
+          wr * 0.14 -
+          lateWood * 0.03 +
+          fib * 0.04 -
+          knot * 0.06 +
+          scr * 0.22,
         0,
         1,
       );

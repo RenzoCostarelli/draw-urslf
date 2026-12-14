@@ -6,7 +6,8 @@ import { hashSeed, mulberry32, type Rng } from "../model/rng";
 import { chizitoCapsule, insideCapsule, nearestAxisParam, palitoSpan } from "../model/shapes";
 import { UtilityAI } from "./ai";
 import { chainContact, closestSegments, transformChain } from "./colliders";
-import { Fighter, type LooseGroup } from "./fighter";
+import { Fighter, type FighterController, type LooseGroup } from "./fighter";
+import type { MotorStart } from "../rig/motor";
 import { CrumbField, markInitialOverlaps, RigidBody, stepBodies } from "./physics";
 
 /**
@@ -30,7 +31,26 @@ export interface FightSetup {
   seed: number;
   /** Presentación completa (cada muñeco y el VS) o corta (solo el VS, para la revancha). */
   intro?: "completa" | "corta";
+  /**
+   * Sparring (modo libre): el primero lo maneja `player` y el segundo es un
+   * muñeco de práctica que no se mueve ni pega, solo recibe. Sin presentación,
+   * sin tiempo ni fin, y la cámara la maneja el usuario. El jugador no se
+   * lastima con sus golpes; el muñeco, cuando lo desarman, vuelve a aparecer.
+   * `drop`: altura desde la que cae el jugador al entrar (la prueba).
+   */
+  sparring?: { player: FighterController; drop: number };
 }
+
+/** El muñeco de práctica: no camina ni pega. */
+const STILL: FighterController = { decide: () => ({ forward: 0, turn: 0, attack: null }) };
+/** Dónde arrancan en el sparring: el jugador a la izquierda mirando al muñeco. */
+const SPARRING_PLAYER: MotorStart = { x: -0.45, z: 0, yaw: Math.PI / 2 };
+const SPARRING_DUMMY: MotorStart = { x: 0.5, z: 0, yaw: -Math.PI / 2 };
+/** Cuánto tarda en volver el muñeco de práctica después de desarmarse (s). */
+const RESPAWN = 2.5;
+/** El jugador apunta al muñeco si lo tiene adelante (ángulo, rad) y cerca (u); si no, al frente. */
+const SPARRING_AIM_ANGLE = THREE.MathUtils.degToRad(70);
+const SPARRING_AIM_RANGE = 1.3;
 
 /** Pasos de la presentación: el primero, el segundo, el VS. */
 export type IntroStep = "a" | "b" | "vs";
@@ -136,20 +156,61 @@ export class FightSim {
   private readonly rng: Rng;
   private pieceCounter = 0;
   private readonly anchors = [new THREE.Vector3(-START_X, 0.35, 0), new THREE.Vector3(START_X, 0.35, 0)];
+  private readonly setup: FightSetup;
+  /** Sparring: el muñeco de práctica vuelve a aparecer a este tiempo (0: no hace falta). */
+  private respawnAt = 0;
 
   constructor(setup: FightSetup) {
-    this.intro = INTRO_TIMES[setup.intro ?? "completa"];
+    this.setup = setup;
+    const sparring = setup.sparring;
+    this.intro = sparring ? { a: -1, b: -1, vs: -1, go: 0 } : INTRO_TIMES[setup.intro ?? "completa"];
     this.rng = mulberry32(hashSeed("pelea", setup.seed));
-    this.fighters = [
-      new Fighter(0, setup.names[0], setup.designs[0], { x: -START_X, z: 0, yaw: Math.PI / 2 }, new UtilityAI(hashSeed(setup.seed, "a")), this.rng),
-      new Fighter(1, setup.names[1], setup.designs[1], { x: START_X, z: 0, yaw: -Math.PI / 2 }, new UtilityAI(hashSeed(setup.seed, "b")), this.rng),
-    ];
-    for (const f of this.fighters) {
-      f.onStrike = (move) =>
-        this.emit({ type: "strike", attacker: f.index, kind: move.kind, mass: move.mass, at: f.torsoCenter().toArray() as Vec3 });
+    this.fighters = sparring
+      ? [
+          new Fighter(0, setup.names[0], setup.designs[0], SPARRING_PLAYER, sparring.player, this.rng),
+          new Fighter(1, setup.names[1], setup.designs[1], SPARRING_DUMMY, STILL, this.rng),
+        ]
+      : [
+          new Fighter(0, setup.names[0], setup.designs[0], { x: -START_X, z: 0, yaw: Math.PI / 2 }, new UtilityAI(hashSeed(setup.seed, "a")), this.rng),
+          new Fighter(1, setup.names[1], setup.designs[1], { x: START_X, z: 0, yaw: -Math.PI / 2 }, new UtilityAI(hashSeed(setup.seed, "b")), this.rng),
+        ];
+    for (const f of this.fighters) this.hookStrike(f);
+    if (sparring) {
+      this.followCamera = false;
+      // el primer golpe sale enseguida
+      this.fighters[0].cooldown = 0;
+      this.fighters[0].dropFrom(sparring.drop);
     }
     this.rebuildSlots();
     this.updateSlots();
+  }
+
+  private hookStrike(f: Fighter) {
+    f.onStrike = (move) =>
+      this.emit({ type: "strike", attacker: f.index, kind: move.kind, mass: move.mass, at: f.torsoCenter().toArray() as Vec3 });
+  }
+
+  /** Sparring: el muñeco de práctica nuevo, en su lugar; lo que quedó del anterior se levanta. */
+  private respawnDummy() {
+    this.respawnAt = 0;
+    for (let i = this.bodies.length - 1; i >= 0; i--) {
+      if (this.bodies[i].pieces.some((p) => p.key.startsWith("1:"))) this.bodies.splice(i, 1);
+    }
+    const dummy = new Fighter(1, this.setup.names[1], this.setup.designs[1], SPARRING_DUMMY, STILL, this.rng);
+    this.hookStrike(dummy);
+    dummy.dropFrom(0.2);
+    this.fighters[1] = dummy;
+    this.slotsDirty = true;
+  }
+
+  /** Sparring: el jugador apunta al muñeco solo si lo tiene adelante y cerca. */
+  private aimTarget(player: Fighter, dummy: Fighter) {
+    if (dummy.state !== "pelea") return null;
+    const to = new THREE.Vector3(dummy.position.x - player.position.x, 0, dummy.position.z - player.position.z);
+    const dist = to.length();
+    if (dist > SPARRING_AIM_RANGE || dist < 1e-6) return null;
+    const heading = player.motor.heading(new THREE.Vector3()).setY(0).normalize();
+    return heading.angleTo(to) < SPARRING_AIM_ANGLE ? dummy : null;
   }
 
   subscribe(fn: (e: FightEvent) => void) {
@@ -197,19 +258,31 @@ export class FightSim {
       this.phase = "pelea";
       this.emit({ type: "phase", phase: "pelea" });
     }
+    const sparring = !!this.setup.sparring;
+    if (sparring && this.respawnAt > 0 && this.time >= this.respawnAt) this.respawnDummy();
     const [a, b] = this.fighters;
     const fighting = this.phase === "pelea";
-    a.update(dt, b, fighting);
+    const wasDropping = a.dropping;
+    a.update(dt, sparring ? this.aimTarget(a, b) : b, fighting);
     b.update(dt, a, fighting);
+    if (sparring) {
+      // el muñeco de práctica no se mueve de su lugar
+      b.position.x = SPARRING_DUMMY.x;
+      b.position.z = SPARRING_DUMMY.z;
+      // la prueba al entrar: el golpe contra el plato al llegar
+      if (wasDropping && !a.dropping) {
+        this.emit({ type: "impact", speed: 2 + 4 * this.setup.sparring!.drop, mass: a.anatomy.mass, at: a.torsoCenter().toArray() as Vec3 });
+      }
+    }
     if (fighting) {
       this.separate();
       this.separateParts();
       this.checkHit(a, b);
-      this.checkHit(b, a);
+      if (!sparring) this.checkHit(b, a);
       for (const f of this.fighters) {
-        if (f.state === "pelea" && Math.hypot(f.position.x, f.position.z) > RING_OUT) this.ringOut(f);
+        if (!sparring && f.state === "pelea" && Math.hypot(f.position.x, f.position.z) > RING_OUT) this.ringOut(f);
       }
-      if (this.phase === "pelea" && this.time > this.intro.go + TIME_LIMIT) {
+      if (!sparring && this.phase === "pelea" && this.time > this.intro.go + TIME_LIMIT) {
         const [ha, hb] = this.health();
         this.end(Math.abs(ha - hb) < 0.02 ? null : ha > hb ? 0 : 1, "puntos");
       }
@@ -282,7 +355,8 @@ export class FightSim {
       const z = f.position.z + n.z * sign * k;
       return Math.hypot(x, z) > Math.max(PLATE_LIMIT, Math.hypot(f.position.x, f.position.z));
     };
-    if (outward(b, 1, kb)) [ka, kb] = [amount, 0];
+    // sparring: el muñeco de práctica no se corre, retrocede el jugador
+    if (this.setup.sparring || outward(b, 1, kb)) [ka, kb] = [amount, 0];
     else if (outward(a, -1, ka)) [ka, kb] = [0, amount];
     a.position.x -= n.x * ka;
     a.position.z -= n.z * ka;
@@ -394,14 +468,16 @@ export class FightSim {
     const vPart = vic.part(hit.victim);
     if (vPart?.kind === "chizito") crumbled = this.bite(vic, vPart, hit.point, damage, dir);
     else if (vPart?.kind === "palito") broke = this.strain(vic, vPart, hit.point, J, dir);
-    // la que pega también sufre un poco
-    const sPart = att.state === "pelea" ? att.part(hit.striker) : undefined;
+    // la que pega también sufre un poco (en el sparring no: es tu muñeco del constructor)
+    const sparring = !!this.setup.sparring;
+    const sPart = att.state === "pelea" && !sparring ? att.part(hit.striker) : undefined;
     const back = dir.clone().negate();
     if (sPart?.kind === "chizito") this.bite(att, sPart, hit.point, damage * 0.25, back);
     else if (sPart?.kind === "palito") this.strain(att, sPart, hit.point, J * 0.3, back);
 
-    // reacción: empujón y ladeo según masa y estabilidad
-    if (vic.state === "pelea") {
+    // reacción: empujón y ladeo según masa y estabilidad (el muñeco de práctica no se mueve)
+    if (vic.state === "pelea" && sparring) vic.hitsTaken++;
+    else if (vic.state === "pelea") {
       const stab = vic.anatomy.raw.stability;
       const mass = Math.max(vic.anatomy.mass, 0.5);
       const dv = dir.clone().multiplyScalar(Math.min(((J / mass) * KNOCKBACK) / (0.7 + 2 * stab), 2.2));
@@ -428,7 +504,7 @@ export class FightSim {
       health: this.health(),
     });
     this.checkKO(vic, dir);
-    this.checkKO(att, back);
+    if (!sparring) this.checkKO(att, back);
   }
 
   /** Le saca espuma a un chizito: mordida, migas y, si se queda sin nada, se desmigaja. */
@@ -595,6 +671,15 @@ export class FightSim {
   /** KO: se desarma sobre el plato, en cámara lenta. */
   private ko(f: Fighter, dir: THREE.Vector3) {
     if (f.state !== "pelea") return;
+    if (this.setup.sparring) {
+      // el muñeco de práctica se desarma y al rato vuelve; la sesión sigue
+      if (f.index !== 1) return;
+      this.spawnGroups(f, f.disassemble(), dir, 3, 0.7);
+      this.slowmo = 0.8;
+      this.shake = 1;
+      this.respawnAt = this.time + RESPAWN;
+      return;
+    }
     this.spawnGroups(f, f.disassemble(), dir, 3, 0.7);
     this.slowmo = 1.6;
     this.shake = 1;

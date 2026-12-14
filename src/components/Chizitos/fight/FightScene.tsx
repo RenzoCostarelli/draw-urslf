@@ -5,16 +5,20 @@ import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { createCrumbGeometry } from "../geometry/chizitoGeometry";
 import { Piece } from "../pieces/Doll";
 import { useChizitoAssets } from "../useChizitoAssets";
+import DamagePopups from "./DamagePopups";
 import { introShot, type CameraShot } from "./introCamera";
 import { fightSound } from "./sound";
 import { FightSim, type FightEvent, type FightSetup, type Slot } from "./sim";
 
-interface FightSceneProps {
-  setup: FightSetup;
-  onEvent: (e: FightEvent) => void;
-  /** A dónde vuelve la cámara al salir de la pelea. */
-  home: [number, number, number];
-}
+type FightSceneProps = (
+  | { setup: FightSetup; sim?: undefined }
+  /** Una simulación ya armada (el sparring del modo libre, que la usa también afuera). */
+  | { sim: FightSim; setup?: undefined }
+) & {
+  onEvent?: (e: FightEvent) => void;
+  /** A dónde vuelve la cámara al salir de la pelea (sin esto, queda donde está). */
+  home?: [number, number, number];
+};
 
 type GroupMap = RefObject<Map<string, THREE.Group>>;
 
@@ -55,8 +59,8 @@ function SlotPiece({ slot, groups, hinges }: { slot: Slot; groups: GroupMap; hin
  * (sin re-render: solo cuando algo se rompe o se suelta), dibuja las migas y
  * mueve la cámara para que entren los dos, con temblor en los golpes.
  */
-export default function FightScene({ setup, onEvent, home }: FightSceneProps) {
-  const sim = useMemo(() => new FightSim(setup), [setup]);
+export default function FightScene({ setup, sim: given, onEvent, home }: FightSceneProps) {
+  const sim = useMemo(() => given ?? new FightSim(setup!), [given, setup]);
   // piezas a dibujar: cambian solo cuando algo se rompe o se suelta
   const [changed, setChanged] = useState<{ sim: FightSim; slots: Slot[] } | null>(null);
   const slots = changed?.sim === sim ? changed.slots : sim.slotList();
@@ -84,7 +88,7 @@ export default function FightScene({ setup, onEvent, home }: FightSceneProps) {
     };
     return sim.subscribe((e) => {
       if (e.type === "pieces") setChanged({ sim, slots: sim.slotList() });
-      else onEvent(e);
+      else onEvent?.(e);
       fightSound.play(e, sim.timeScale, panOf);
     });
   }, [sim, onEvent, camera]);
@@ -100,6 +104,7 @@ export default function FightScene({ setup, onEvent, home }: FightSceneProps) {
       controls.removeEventListener("end", end);
       // la cámara vuelve a mirar donde miran las otras pestañas (y se puede mover de nuevo)
       controls.enabled = true;
+      if (!home) return;
       const delta = new THREE.Vector3(...home).sub(controls.target);
       controls.target.add(delta);
       controls.object.position.add(delta);
@@ -201,6 +206,7 @@ export default function FightScene({ setup, onEvent, home }: FightSceneProps) {
         receiveShadow
         frustumCulled={false}
       />
+      <DamagePopups sim={sim} />
     </>
   );
 }

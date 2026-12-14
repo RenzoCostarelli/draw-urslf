@@ -1,6 +1,7 @@
 import { Canvas } from "@react-three/fiber";
 import { Perf } from "r3f-perf";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -10,11 +11,13 @@ import {
   type ReactNode,
 } from "react";
 import AnatomyPanel from "../../../components/Chizitos/anatomy/AnatomyPanel";
+import NameDialog from "../../../components/Chizitos/ui/NameDialog";
 import type {
   BuilderStatus,
   BuilderTool,
 } from "../../../components/Chizitos/builder/BuilderScene";
 import {
+  BuilderActions,
   BuilderPanel,
   BuilderRail,
   type BuilderToolsProps,
@@ -31,6 +34,10 @@ import {
   ORIENTATION_NAMES,
   type Orientation,
 } from "../../../components/Chizitos/builder/placement";
+import {
+  removePart,
+  rotatePart,
+} from "../../../components/Chizitos/builder/selection";
 import FightHud, {
   type Callout,
   type HudIntro,
@@ -78,6 +85,7 @@ import {
 import {
   IconDesign,
   IconDice,
+  IconHelp,
   IconSoundOff,
   IconSoundOn,
   IconStats,
@@ -109,15 +117,6 @@ const SHOW_FPS = DEV || new URLSearchParams(window.location.search).has("fps");
 const DESCRIPTION =
   "Muñecos de chizitos y palitos que pelean. Texturas, luz y animación procedurales.";
 
-const HIT_TEXT: Record<AttackKind, string> = {
-  piña: "¡Piña!",
-  mazazo: "¡Mazazo!",
-  cabezazo: "¡Cabezazo!",
-  coletazo: "¡Coletazo!",
-  patada: "¡Patada!",
-  embestida: "¡Embestida!",
-};
-
 /** Nombre corto de cada golpe para el riel (44 px de ancho). */
 const SHORT_MOVE: Record<AttackKind, string> = {
   piña: "piña",
@@ -148,16 +147,17 @@ const FRESH_FIGHT: FightHudState = {
   intro: null,
 };
 
+/** Cómo anda, solo si se distingue: caminar es lo de todos y no se menciona. */
 const STANCE_HINT = {
-  camina: "Camina",
+  camina: null,
   salta: "Salta en una pata",
   rueda: "Se arrastra",
 };
 
-/** Cartel de la presentación: cómo anda y qué golpes tiene. */
+/** Cartel de la presentación: cómo anda (si no camina) y qué golpes tiene. */
 function describeFighter(a: Anatomy) {
   const kinds = [...new Set(a.attacks.map((x) => x.kind))];
-  return `${STANCE_HINT[a.stance]} · ${kinds.join(", ")}`;
+  return [STANCE_HINT[a.stance], kinds.join(", ")].filter(Boolean).join(" · ");
 }
 
 const randomSeed = () => Math.floor(Math.random() * 1e9);
@@ -203,6 +203,78 @@ function Notice({
           Ir a Diseño
         </Button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Ayuda de los controles del modo libre: un "?" arriba a la derecha que abre
+ * una tarjeta con las teclas (o los gestos, en pantallas táctiles). Se cierra
+ * con otro click, tocando afuera o con Esc.
+ */
+function ControlsHelp({ touch, moves }: { touch: boolean; moves: number }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("pointerdown", outside);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("pointerdown", outside);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  const keys = moves > 1 ? `1–${moves}` : "1";
+  const rows: [string, string][] = touch
+    ? [
+        ["Joystick", "caminar"],
+        ["¡Pegar! o tocar la escena", "tirar el golpe elegido"],
+        ["Arrastrar", "girar la cámara"],
+        ["Pellizcar", "acercar o alejar"],
+      ]
+    : [
+        ["WASD o flechas", "caminar"],
+        ...(moves > 0
+          ? ([
+              [keys, "elegir el golpe"],
+              ["E", "pegar"],
+            ] as [string, string][])
+          : []),
+        ["Arrastrar", "girar la cámara"],
+        ["Rueda", "acercar o alejar"],
+      ];
+  return (
+    <div ref={ref} className="relative">
+      <div className="rounded-2xl bg-white/60 p-1 shadow-sm backdrop-blur-md">
+        <IconButton label="Controles" active={open} onClick={() => setOpen((o) => !o)}>
+          <IconHelp />
+        </IconButton>
+      </div>
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Controles"
+          className="absolute top-full right-0 mt-2 w-64 rounded-2xl bg-white/85 p-3 text-sm text-neutral-800 shadow-lg backdrop-blur-md"
+        >
+          <h3 className="mb-2 text-[11px] font-semibold tracking-wider text-neutral-500 uppercase">Controles</h3>
+          <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1.5">
+            {rows.map(([key, what]) => (
+              <Fragment key={key}>
+                <dt>
+                  <kbd className="rounded-md bg-white px-1.5 py-0.5 font-sans text-xs font-semibold whitespace-nowrap ring-1 ring-neutral-900/10">
+                    {key}
+                  </kbd>
+                </dt>
+                <dd className="text-neutral-700">{what}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        </div>
+      )}
     </div>
   );
 }
@@ -263,7 +335,6 @@ export default function ChizitosBuilder() {
   });
   const [symmetry, setSymmetry] = useState(true);
   const [status, setStatus] = useState<BuilderStatus | null>(null);
-  const nameRef = useRef<HTMLInputElement>(null);
 
   const handleChange = useCallback(
     (design: DollDesign) => dispatch({ type: "set", design }),
@@ -279,13 +350,44 @@ export default function ChizitosBuilder() {
           : "ensartado"
         : null;
   const orientation = orientationKey ? orientations[orientationKey] : 0;
+  // ---------- Seleccionar: una pieza puesta, para sacarla o girarla ----------
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // por qué no se pudo girar (se borra al elegir otra cosa)
+  const [selectionNotice, setSelectionNotice] = useState<string | null>(null);
+  const selecting = tool.kind === "seleccionar";
+  const selectedPart = selecting && selectedId ? builtParts.find((p) => p.id === selectedId) : undefined;
+  const select = useCallback((partId: string | null) => {
+    setSelectedId(partId);
+    setSelectionNotice(null);
+  }, []);
+  const chooseTool = useCallback((t: BuilderTool) => {
+    setTool(t);
+    if (t.kind !== "seleccionar") setSelectedId(null);
+    setSelectionNotice(null);
+  }, []);
+  const removeSelected = useCallback(() => {
+    if (!selectedPart) return false;
+    dispatch({ type: "set", design: removePart(built, selectedPart.id, symmetry) });
+    select(null);
+    return true;
+  }, [selectedPart, built, symmetry, select]);
+
   const rotate = useCallback(() => {
+    if (selecting) {
+      if (!selectedPart) return setSelectionNotice("Elegí una pieza para girarla.");
+      const result = rotatePart(built, builtAnatomy, selectedPart.id, symmetry);
+      if ("design" in result) {
+        dispatch({ type: "set", design: result.design });
+        setSelectionNotice(null);
+      } else setSelectionNotice(result.problem);
+      return;
+    }
     if (!orientationKey) return;
     setOrientations((o) => ({
       ...o,
       [orientationKey]: ((o[orientationKey] + 1) % 3) as Orientation,
     }));
-  }, [orientationKey]);
+  }, [selecting, selectedPart, built, builtAnatomy, symmetry, orientationKey]);
   const builtName = built.name;
   const loadTemplate = useCallback(
     (i: number) => {
@@ -296,18 +398,15 @@ export default function ChizitosBuilder() {
     },
     [builtName, closeIfSmall],
   );
+  // el nombre se pone en un diálogo: al crear un muñeco nuevo o con click en el título de la barra
+  const [nameDialog, setNameDialog] = useState<"nuevo" | "renombrar" | null>(null);
   const startNew = useCallback(() => {
     dispatch({ type: "set", design: emptyDesign(randomName(builtName)) });
     setStatsOpen(false);
-    setTool({ kind: "chizito", type: CHIZITO_ORDER[0] });
-    // con teclado, listo para escribir el nombre (en celulares abriría el teclado encima de todo)
-    if (!touch) {
-      requestAnimationFrame(() => {
-        nameRef.current?.focus();
-        nameRef.current?.select();
-      });
-    }
-  }, [builtName, touch]);
+    chooseTool({ kind: "chizito", type: CHIZITO_ORDER[0] });
+    setNameDialog("nuevo");
+  }, [builtName, chooseTool]);
+  const rename = useCallback((name: string) => dispatch({ type: "rename", name }), []);
 
   // ---------- Modo libre ----------
   const player = useMemo(() => new PlayerController(), []);
@@ -400,12 +499,11 @@ export default function ChizitosBuilder() {
         callout: callout("¡A pelear!", true),
       }));
     } else if (e.type === "hit") {
-      const text = e.crumbled
-        ? "¡Se desmigajó!"
-        : e.broke
-          ? "¡Se partió!"
-          : HIT_TEXT[e.kind];
-      setFightHud((h) => ({ ...h, health: e.health, callout: callout(text) }));
+      // sin el nombre del golpe (el daño sale en el lugar del golpe, ver DamagePopups):
+      // solo los avisos de algo que se rompió
+      const text = e.crumbled ? "¡Se desmigajó!" : e.broke ? "¡Se partió!" : null;
+      const next = text ? callout(text) : null;
+      setFightHud((h) => ({ ...h, health: e.health, callout: next ?? h.callout }));
     } else if (e.type === "end") {
       setFightHud((h) => ({
         ...h,
@@ -457,7 +555,7 @@ export default function ChizitosBuilder() {
         return;
       const key = e.key.toLowerCase();
       if (mode === "libre") {
-        // 1 a n eligen el golpe (el click lo tira)
+        // 1 a n eligen el golpe (la E lo tira, ver MotionSandbox)
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (/^[1-9]$/.test(key) && Number(key) <= freeMoves.length)
           setSelectedMove(Number(key) - 1);
@@ -474,14 +572,19 @@ export default function ChizitosBuilder() {
       } else if (key === "r") {
         rotate();
       } else if (key === "delete" || key === "backspace") {
-        setTool({ kind: "borrar" });
+        // con una pieza elegida la saca; si no, pasa a la herramienta de sacar
+        if (!removeSelected()) chooseTool({ kind: "borrar" });
+      } else if (key === "v") {
+        chooseTool({ kind: "seleccionar" });
+      } else if (key === "escape") {
+        select(null);
       } else if (/^[1-9]$/.test(key)) {
-        setTool(TOOLS[Number(key) - 1]);
+        chooseTool(TOOLS[Number(key) - 1]);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mode, rotate, freeMoves.length]);
+  }, [mode, rotate, removeSelected, chooseTool, select, freeMoves.length]);
 
   // ---------- Escena ----------
   const view: LabView =
@@ -496,6 +599,9 @@ export default function ChizitosBuilder() {
             symmetry,
             onChange: handleChange,
             onStatus: setStatus,
+            selectedId: selectedPart?.id ?? null,
+            onSelect: select,
+            notice: selectionNotice,
           },
         }
       : mode === "libre"
@@ -521,8 +627,12 @@ export default function ChizitosBuilder() {
     design: built,
     tool,
     onTool: (t) => {
-      setTool(t);
+      chooseTool(t);
       closeIfSmall();
+    },
+    // el tacho: con una pieza elegida la saca; si no, es la herramienta de sacar
+    onRemove: () => {
+      if (!removeSelected()) chooseTool({ kind: "borrar" });
     },
     symmetry,
     onSymmetry: () => setSymmetry((s) => !s),
@@ -531,10 +641,13 @@ export default function ChizitosBuilder() {
     canRedo: history.future.length > 0,
     onUndo: () => dispatch({ type: "undo" }),
     onRedo: () => dispatch({ type: "redo" }),
+    onNew: startNew,
   };
 
   // sonido: en desktop es un ícono arriba a la derecha; en celulares va en el menú y en el riel
   const hasSound = mode === "libre" || mode === "pelear";
+  // ayuda de los controles: un "?" arriba a la derecha, cuando el muñeco se puede manejar
+  const showHelp = mode === "libre" && standsBuilt;
   const soundButton = (
     <Button
       icon={soundOn ? <IconSoundOn /> : <IconSoundOff />}
@@ -566,9 +679,6 @@ export default function ChizitosBuilder() {
     panel = (
       <BuilderPanel
         {...builderTools}
-        onRename={(name) => dispatch({ type: "rename", name })}
-        nameRef={nameRef}
-        onNew={startNew}
         onTemplate={loadTemplate}
         statsOpen={statsOpen}
         onStats={toggleStats}
@@ -625,7 +735,7 @@ export default function ChizitosBuilder() {
                 <Hint>
                   {touch
                     ? "Tocá la escena o «¡Pegar!» para tirar el golpe elegido."
-                    : `Elegí el golpe con ${n > 1 ? `1–${n}` : "1"} y hacé click en la escena para pegar.`}
+                    : `Elegí el golpe con ${n > 1 ? `1–${n}` : "1"} y apretá E para pegar.`}
                 </Hint>
               </div>
             </>
@@ -893,6 +1003,9 @@ export default function ChizitosBuilder() {
               </Notice>
             )}
 
+            {/* Diseño: sacar, girar, simetría, deshacer y rehacer, arriba al centro */}
+            {mode === "diseno" && <BuilderActions {...builderTools} />}
+
             {/* Diseño: ayuda o por qué no se puede poner la pieza */}
             {mode === "diseno" && status && (
               <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center pr-3 pl-[4.5rem] md:bottom-5 md:px-4">
@@ -927,20 +1040,7 @@ export default function ChizitosBuilder() {
               </Delayed>
             )}
 
-            {/* Modo libre: el golpe elegido (con mouse) o los controles táctiles */}
-            {mode === "libre" &&
-              standsBuilt &&
-              freeMoves.length > 0 &&
-              !touch && (
-                <div className="pointer-events-none absolute inset-x-0 bottom-5 z-10 flex justify-center px-4">
-                  <p className="rounded-2xl bg-white/75 px-3 py-1.5 text-sm text-neutral-800 backdrop-blur-sm">
-                    <span className="font-semibold">
-                      {freeMoves[selected].label}
-                    </span>{" "}
-                    · click para pegar · WASD para caminar
-                  </p>
-                </div>
-              )}
+            {/* Modo libre en pantallas táctiles: joystick y botón de pegar (la ayuda de los controles, arriba a la derecha) */}
             {mode === "libre" && standsBuilt && touch && (
               <>
                 <div className="absolute bottom-6 left-4 z-10">
@@ -963,14 +1063,20 @@ export default function ChizitosBuilder() {
               </>
             )}
 
-            {hasSound && (
-              <div className="absolute top-3 right-3 z-20 hidden rounded-2xl bg-white/60 p-1 shadow-sm backdrop-blur-md md:block">
-                <IconButton
-                  label={soundOn ? "Silenciar" : "Activar el sonido"}
-                  onClick={toggleSound}
-                >
-                  {soundOn ? <IconSoundOn /> : <IconSoundOff />}
-                </IconButton>
+            {/* arriba a la derecha: la ayuda de los controles (modo libre) y el sonido (desktop) */}
+            {(showHelp || hasSound) && (
+              <div className="absolute top-2 right-2 z-20 flex items-start gap-1.5 md:top-3 md:right-3">
+                {showHelp && <ControlsHelp touch={touch} moves={freeMoves.length} />}
+                {hasSound && (
+                  <div className="hidden rounded-2xl bg-white/60 p-1 shadow-sm backdrop-blur-md md:block">
+                    <IconButton
+                      label={soundOn ? "Silenciar" : "Activar el sonido"}
+                      onClick={toggleSound}
+                    >
+                      {soundOn ? <IconSoundOn /> : <IconSoundOff />}
+                    </IconButton>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1016,9 +1122,21 @@ export default function ChizitosBuilder() {
                 </div>
               }
               rail={rail}
+              title={displayName(built)}
+              onRename={() => setNameDialog("renombrar")}
             >
               {panel}
             </Sidebar>
+
+            {nameDialog && (
+              <NameDialog
+                key={nameDialog}
+                kind={nameDialog}
+                name={built.name}
+                onSave={rename}
+                onClose={() => setNameDialog(null)}
+              />
+            )}
           </>
         )}
       </div>

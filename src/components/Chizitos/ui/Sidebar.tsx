@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Divider, IconButton } from "./controls";
-import { IconAnatomy, IconCollapse, IconDesign, IconFight, IconFree, IconMenu, IconPieces } from "./icons";
+import { IconAnatomy, IconCollapse, IconDesign, IconFight, IconFree, IconMenu, IconPencil, IconPieces } from "./icons";
 
 export type Mode = "diseno" | "libre" | "pelear" | "anatomia" | "piezas";
 
@@ -65,6 +65,10 @@ interface SidebarProps {
   children: ReactNode;
   /** Cerrada: lo más usado del modo, solo íconos. */
   rail: ReactNode;
+  /** Título de la barra abierta: el nombre del muñeco. */
+  title: string;
+  /** Click en el título: cambiar el nombre. */
+  onRename: () => void;
 }
 
 /**
@@ -73,7 +77,7 @@ interface SidebarProps {
  * constructor, los golpes del modo libre), para dejar la escena libre. En
  * celulares arranca cerrada y se abre encima de la escena.
  */
-export default function Sidebar({ open, onOpenChange, overlay, header, children, rail }: SidebarProps) {
+export default function Sidebar({ open, onOpenChange, overlay, header, children, rail, title, onRename }: SidebarProps) {
   // nunca más alta que la escena: lo que no entra se scrollea adentro
   const place = "absolute top-2 left-2 z-30 max-h-[calc(100%-1rem)] md:top-3 md:left-3 md:max-h-[calc(100%-1.5rem)]";
 
@@ -106,8 +110,19 @@ export default function Sidebar({ open, onOpenChange, overlay, header, children,
         aria-label="Herramientas"
         className={`${place} flex w-[min(17rem,calc(100%-1rem))] flex-col rounded-2xl bg-white/75 shadow-lg backdrop-blur-md md:w-64`}
       >
-        <div className="flex items-center justify-between py-1 pr-1 pl-4">
-          <span className="text-sm font-semibold tracking-tight text-neutral-900">chizitos</span>
+        <div className="flex items-center justify-between gap-1 py-1 pr-1 pl-2">
+          {/* el nombre del muñeco es el título: click para cambiarlo */}
+          <button
+            type="button"
+            onClick={onRename}
+            title="Cambiar el nombre"
+            className="group flex min-w-0 items-center gap-1.5 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-white/80"
+          >
+            <span className="truncate text-base font-semibold tracking-tight text-neutral-900">{title}</span>
+            <span className="shrink-0 text-neutral-500 transition-colors group-hover:text-neutral-900">
+              <IconPencil />
+            </span>
+          </button>
           <IconButton label="Cerrar el menú" onClick={() => onOpenChange(false)}>
             <IconCollapse />
           </IconButton>

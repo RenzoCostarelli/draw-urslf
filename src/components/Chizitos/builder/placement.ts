@@ -2,7 +2,7 @@ import * as THREE from "three";
 import {
   CHIZITO_ORDER,
   CHIZITO_TYPES,
-  PALITO_ORDER,
+  EVERYDAY_PALITO,
   PALITO_TYPES,
   type ChizitoTypeId,
   type PalitoTypeId,
@@ -23,13 +23,14 @@ export const LIMITS = { chizito: 6, palito: 10 };
 const LEG_SPLAY = THREE.MathUtils.degToRad(9);
 
 /**
- * Altura del cuerpo cuando se pone la primera pieza: con el chizito y el palito
- * de por defecto parados, una pata (tecla R: "pata") llega justo al piso. Con
- * una pata más larga el muñeco se apoya en ella (ver BuilderScene).
+ * Altura del cuerpo cuando se pone la primera pieza: con el chizito de por
+ * defecto parado, una pata del palito de todos los días (el largo; tecla R:
+ * "pata") llega justo al piso. Con una pata más larga, como la del curvo, el
+ * muñeco se apoya en ella (ver BuilderScene).
  */
 export const TORSO_HEIGHT = (() => {
   const torso = CHIZITO_TYPES[CHIZITO_ORDER[0]].shape;
-  const leg = PALITO_TYPES[PALITO_ORDER[0]].shape;
+  const leg = PALITO_TYPES[EVERYDAY_PALITO].shape;
   // la pata sale de abajo del chizito, un poco corrida del eje (como en placePalito)
   const below = 0.5 * Math.sqrt(1 - 0.55 ** 2) * torso.radius;
   return torso.halfLength + below + leg.length * Math.cos(LEG_SPLAY);

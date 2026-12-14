@@ -3,7 +3,7 @@ import type { ThreeEvent } from "@react-three/fiber";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import { PLATE_FLOOR_Y } from "../geometry/plateGeometry";
-import { analyze, type Anatomy } from "../model/anatomy";
+import type { Anatomy } from "../model/anatomy";
 import type { ChizitoTypeId, PalitoTypeId } from "../model/catalog";
 import type { DollDesign, Part } from "../model/design";
 import { chizitoCapsule } from "../model/shapes";
@@ -26,11 +26,13 @@ import {
   type Draft,
   type Orientation,
 } from "./placement";
+import { partName, removePart, rotateRule } from "./selection";
 
 export type BuilderTool =
   | { kind: "chizito"; type: ChizitoTypeId }
   | { kind: "palito"; type: PalitoTypeId }
-  | { kind: "borrar" };
+  | { kind: "borrar" }
+  | { kind: "seleccionar" };
 
 export interface BuilderStatus {
   text: string;
@@ -45,6 +47,11 @@ interface BuilderSceneProps {
   symmetry: boolean;
   onChange: (design: DollDesign) => void;
   onStatus: (status: BuilderStatus) => void;
+  /** Seleccionar: la pieza elegida (o null) y cómo cambiarla. */
+  selectedId: string | null;
+  onSelect: (partId: string | null) => void;
+  /** Aviso de la última acción sobre la selección (por ejemplo, por qué no se pudo girar). */
+  notice: string | null;
 }
 
 type Hover =
@@ -79,6 +86,9 @@ export default function BuilderScene({
   symmetry,
   onChange,
   onStatus,
+  selectedId,
+  onSelect,
+  notice,
 }: BuilderSceneProps) {
   const [hover, setHover] = useState<Hover>(null);
   const [ghostSeed, setGhostSeed] = useState(1);
@@ -110,6 +120,18 @@ export default function BuilderScene({
         color: "#ff3b30",
         transparent: true,
         opacity: 0.35,
+        depthWrite: false,
+      }),
+      selected: new THREE.MeshBasicMaterial({
+        color: "#ffb21a",
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      }),
+      pointed: new THREE.MeshBasicMaterial({
+        color: "#ffffff",
+        transparent: true,
+        opacity: 0.25,
         depthWrite: false,
       }),
     }),
@@ -162,12 +184,30 @@ export default function BuilderScene({
     [drafts, ghostSeed],
   );
 
+  const selected = selectedId ? (design.parts.find((p) => p.id === selectedId) ?? null) : null;
+
   // ---------- Mensaje de ayuda ----------
   const status = useMemo<BuilderStatus>(() => {
     if (problem) return { text: problem, error: true };
     // en pantallas táctiles no hay R ni mouse que pase por encima
     const touch = isTouchDevice();
     const turn = touch ? "Girar" : "R";
+    if (tool.kind === "seleccionar") {
+      if (notice) return { text: notice, error: true };
+      if (!selected)
+        return {
+          text: design.parts.length
+            ? `${touch ? "Tocá" : "Hacé click en"} una pieza para elegirla.`
+            : "Todavía no hay piezas: empezá por un chizito.",
+          error: false,
+        };
+      const rule = rotateRule(design, anatomy, selected);
+      const remove = touch ? "Sacar" : "Supr";
+      return {
+        text: `${partName(selected)} · ${remove}: sacar · ${rule.ok ? `${turn}: girar` : `no se gira: ${rule.reason}`}`,
+        error: false,
+      };
+    }
     if (design.parts.length === 0) {
       return tool.kind === "chizito"
         ? {
@@ -193,7 +233,7 @@ export default function BuilderScene({
       text: `${touch ? "Tocá" : "Pasá por"} la punta libre de un palito para colocar el chizito · ${turn}: ${ORIENTATION_NAMES.ensartado[orientation]}`,
       error: false,
     };
-  }, [problem, design.parts.length, tool.kind, orientation]);
+  }, [problem, design, anatomy, selected, notice, tool.kind, orientation]);
   useEffect(() => onStatus(status), [status, onStatus]);
 
   // ---------- Mouse sobre el muñeco ----------
@@ -204,7 +244,7 @@ export default function BuilderScene({
       const part = design.parts.find((p) => p.id === partId);
       if (!part) return setHover(null);
       const point = e.point.clone().sub(origin);
-      if (tool.kind === "borrar")
+      if (tool.kind === "borrar" || tool.kind === "seleccionar")
         return setHover({ kind: "part", partId: part.id });
       if (tool.kind === "palito" && part.kind === "chizito") {
         // la normal de la cápsula, no la del triángulo: los grumos no desvían el palito
@@ -259,18 +299,7 @@ export default function BuilderScene({
 
   const remove = useCallback(
     (partId: string) => {
-      const part = design.parts.find((p) => p.id === partId);
-      if (!part) return;
-      const mirror = symmetry ? findMirror(design, part) : null;
-      const gone = new Set([part.id, mirror?.id].filter(Boolean));
-      let next: DollDesign = {
-        ...design,
-        parts: design.parts.filter((p) => !gone.has(p.id)),
-      };
-      // lo que queda suelto se cae con la pieza
-      const loose = new Set(analyze(next).loose);
-      next = { ...next, parts: next.parts.filter((p) => !loose.has(p.id)) };
-      onChange(next);
+      onChange(removePart(design, partId, symmetry));
       setHover(null);
     },
     [design, symmetry, onChange],
@@ -283,11 +312,24 @@ export default function BuilderScene({
       if (tool.kind === "borrar") {
         const partId = findPartId(e.object);
         if (partId) remove(partId);
+      } else if (tool.kind === "seleccionar") {
+        const partId = findPartId(e.object) ?? null;
+        // click en la elegida: la suelta
+        onSelect(partId === selectedId ? null : partId);
       } else {
         commit();
       }
     },
-    [tool.kind, remove, commit],
+    [tool.kind, remove, commit, onSelect, selectedId],
+  );
+
+  // Seleccionar: un click fuera del muñeco suelta la pieza
+  const handleMissed = useCallback(
+    (e: MouseEvent) => {
+      if (tool.kind !== "seleccionar" || e.type !== "click") return;
+      onSelect(null);
+    },
+    [tool.kind, onSelect],
   );
 
   const handleEmptyClick = useCallback(
@@ -305,6 +347,20 @@ export default function BuilderScene({
       : null;
   const hoveredMirror =
     hovered && symmetry ? findMirror(design, hovered) : null;
+  const selectedMirror =
+    selected && symmetry ? findMirror(design, selected) : null;
+  const selecting = tool.kind === "seleccionar";
+  const selectedIds = new Set([selected?.id, selectedMirror?.id]);
+  // la pieza elegida (y su espejo) en ámbar; con Seleccionar, la que está bajo el mouse apenas iluminada
+  const highlights: { part: Part; material: THREE.Material }[] = [];
+  if (selecting) {
+    for (const p of [selected, selectedMirror])
+      if (p) highlights.push({ part: p, material: materials.selected });
+    for (const p of [hovered, hoveredMirror])
+      if (p && !selectedIds.has(p.id)) highlights.push({ part: p, material: materials.pointed });
+  } else {
+    for (const p of [hovered, hoveredMirror]) if (p) highlights.push({ part: p, material: materials.remove });
+  }
 
   return (
     <>
@@ -316,6 +372,7 @@ export default function BuilderScene({
           onPointerDown={handleMove}
           onPointerOut={handleOut}
           onClick={handleClick}
+          onPointerMissed={handleMissed}
         />
 
         {ghosts.map((g) => (
@@ -327,18 +384,15 @@ export default function BuilderScene({
           />
         ))}
 
-        {[hovered, hoveredMirror].map(
-          (p) =>
-            p && (
-              <Piece
-                key={`del-${p.id}`}
-                part={p}
-                material={materials.remove}
-                ghost
-                scale={p.kind === "chizito" ? 1.05 : [1.35, 1, 1.35]}
-              />
-            ),
-        )}
+        {highlights.map(({ part: p, material }) => (
+          <Piece
+            key={`hl-${p.id}`}
+            part={p}
+            material={material}
+            ghost
+            scale={p.kind === "chizito" ? 1.05 : [1.35, 1, 1.35]}
+          />
+        ))}
 
         {/* Con el diseño vacío, cualquier click pone el cuerpo */}
         {design.parts.length === 0 && tool.kind === "chizito" && (

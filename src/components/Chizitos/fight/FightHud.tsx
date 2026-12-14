@@ -1,5 +1,6 @@
 import gsap from "gsap";
 import { useLayoutEffect, useRef } from "react";
+import { healthColor } from "./healthColor";
 import type { EndReason, IntroStep } from "./sim";
 
 export interface Callout {
@@ -30,19 +31,31 @@ const REASON: Record<EndReason, string> = {
   puntos: "por puntos",
 };
 
+/** Color de cada luchador en los carteles de la presentación. */
 const COLORS = ["#f2b632", "#e8664f"];
 
+/**
+ * Vida: el mismo color para los dos, de verde a rojo según baja. Lo que se
+ * perdió en un golpe queda claro un momento y después se vacía. El número del
+ * daño sale en el lugar del golpe (DamagePopups, dentro de la escena).
+ */
 function HealthBar({ name, value, side }: { name: string; value: number; side: 0 | 1 }) {
   const right = side === 1;
+  const width = `${Math.round(value * 100)}%`;
   return (
     <div className={`flex min-w-0 max-w-56 flex-1 flex-col gap-1 ${right ? "items-end" : "items-start"}`}>
       <span className="max-w-full truncate text-xs font-semibold text-neutral-900 drop-shadow-[0_1px_0_rgba(255,255,255,0.6)] sm:text-sm">
         {name}
       </span>
-      <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/60 shadow-inner backdrop-blur-sm">
+      <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-white/60 shadow-inner backdrop-blur-sm">
+        {/* lo que se perdió queda claro un momento y después se vacía */}
         <div
-          className={`h-full rounded-full transition-[width] duration-500 ease-out ${right ? "ml-auto" : ""}`}
-          style={{ width: `${Math.round(value * 100)}%`, background: COLORS[side] }}
+          className={`absolute inset-y-0 rounded-full bg-white transition-[width] delay-300 duration-700 ease-in-out ${right ? "right-0" : "left-0"}`}
+          style={{ width }}
+        />
+        <div
+          className={`absolute inset-y-0 rounded-full transition-[width,background-color] duration-150 ease-out ${right ? "right-0" : "left-0"}`}
+          style={{ width, background: healthColor(value) }}
         />
       </div>
     </div>

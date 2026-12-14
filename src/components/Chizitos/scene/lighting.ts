@@ -14,7 +14,7 @@ export const LEAF_LIGHT: LeafLightConfig = {
   offset: new THREE.Vector2(0, 0),
   distance: new THREE.Vector2(14, 45),
   softness: 0.0055,
-  range: [0.3, 0.6],
+  range: [0.3, 0.45],
   transmission: new THREE.Color(0.07, 0.1, 0.03),
   sway: new THREE.Vector2(0.025, 0.04),
 };

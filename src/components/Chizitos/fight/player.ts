@@ -6,8 +6,8 @@ import type { Move } from "./moves";
 
 /**
  * El jugador maneja su muñeco (modo libre): WASD o flechas (o el joystick en
- * pantallas táctiles) para caminar, las teclas 1 a n eligen el golpe y el click
- * lo tira. Sin tocar nada, puede pasear solo.
+ * pantallas táctiles) para caminar, las teclas 1 a n eligen el golpe y la E
+ * (o un toque) lo tira. Sin tocar nada, puede pasear solo.
  *
  * Es un `FighterController`, igual que la IA: el día que el jugador pelee, se
  * enchufa en `FightSim` sin cambiar nada más.
@@ -23,7 +23,7 @@ const KEYS = {
 /** Teclas que mueven al muñeco (se las saca al navegador para que no haga scroll). */
 export const WALK_KEYS = new Set(Object.values(KEYS).flat());
 
-/** Un click que llega mientras termina el golpe anterior se guarda este tiempo (s). */
+/** Un golpe pedido mientras termina el golpe anterior se guarda este tiempo (s). */
 const BUFFER = 0.5;
 
 const clamp = THREE.MathUtils.clamp;

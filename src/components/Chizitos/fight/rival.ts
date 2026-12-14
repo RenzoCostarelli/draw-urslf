@@ -102,7 +102,7 @@ function shape(type: ChizitoTypeId) {
 
 /** Brazos a los costados de un cuerpo parado (de a par o uno solo), a veces con maza. */
 function arms(k: Kit, rng: Rng, yc: number, h: number, pair: boolean, maceChance: number) {
-  const type = pick<PalitoTypeId>(rng, ["corto", "corto", "corto", "curvo", "quebrado", "grueso"]);
+  const type = pick<PalitoTypeId>(rng, ["largo", "largo", "largo", "curvo", "quebrado", "grueso"]);
   const elev = deg(lerp(-12, 28, rng()));
   const fwd = lerp(-0.05, 0.35, rng());
   const y = yc + h * lerp(0.05, 0.6, rng());
@@ -117,14 +117,14 @@ function arms(k: Kit, rng: Rng, yc: number, h: number, pair: boolean, maceChance
 
 /** Cuello corto y cabeza sobre la tapa de arriba de un cuerpo parado. */
 function head(k: Kit, rng: Rng, topY: number) {
-  const neck = k.palito("corto", v(0, topY, 0), v(0, 1, lerp(0, 0.15, rng())));
+  const neck = k.palito("largo", v(0, topY, 0), v(0, 1, lerp(0, 0.15, rng())));
   k.skewer(pick<ChizitoTypeId>(rng, ["fino", "corto", "corto"]), neck, rng() < 0.5 ? 0 : 1);
 }
 
 const biped: Template = (k, rng) => {
   const torso = pick<ChizitoTypeId>(rng, ["gordo", "gordo", "fino"]);
   const { radius: r, halfLength: h } = shape(torso);
-  const leg = pick<PalitoTypeId>(rng, ["corto", "corto", "quebrado", "grueso"]);
+  const leg = pick<PalitoTypeId>(rng, ["largo", "largo", "quebrado", "grueso"]);
   const L = PALITO_TYPES[leg].shape.length;
   const splay = deg(lerp(6, 13, rng()));
   const startY = L * Math.cos(splay);
@@ -138,7 +138,7 @@ const biped: Template = (k, rng) => {
 const tripod: Template = (k, rng) => {
   const torso = pick<ChizitoTypeId>(rng, ["gordo", "fino"]);
   const { radius: r, halfLength: h } = shape(torso);
-  const leg = pick<PalitoTypeId>(rng, ["corto", "corto", "grueso"]);
+  const leg = pick<PalitoTypeId>(rng, ["largo", "largo", "grueso"]);
   const L = PALITO_TYPES[leg].shape.length;
   const splay = deg(lerp(14, 22, rng()));
   const startY = L * Math.cos(splay);
@@ -156,7 +156,7 @@ const tripod: Template = (k, rng) => {
 const quadruped: Template = (k, rng) => {
   const torso = pick<ChizitoTypeId>(rng, ["gordo", "gordo", "fino"]);
   const { radius: r, halfLength: h } = shape(torso);
-  const leg = pick<PalitoTypeId>(rng, ["corto", "corto", "grueso", "quebrado"]);
+  const leg = pick<PalitoTypeId>(rng, ["largo", "largo", "grueso", "quebrado"]);
   const L = PALITO_TYPES[leg].shape.length;
   const out = lerp(0.12, 0.25, rng());
   const fb = lerp(0.05, 0.18, rng());
@@ -169,20 +169,20 @@ const quadruped: Template = (k, rng) => {
   }
   const hasHead = rng() < 0.75;
   if (hasHead) {
-    const neck = k.palito("corto", v(0, yc + 0.02, h + 0.4 * r), v(0, 0.73, 0.68));
+    const neck = k.palito("largo", v(0, yc + 0.02, h + 0.4 * r), v(0, 0.73, 0.68));
     k.skewer(pick<ChizitoTypeId>(rng, ["corto", "fino"]), neck, rng() < 0.5 ? 1 : 0);
   } else {
     // cuerno con maza adelante
-    const horn = k.palito("corto", v(0, yc + 0.02, h + 0.4 * r), v(0, 0.35, 1));
+    const horn = k.palito("largo", v(0, yc + 0.02, h + 0.4 * r), v(0, 0.35, 1));
     k.skewer("corto", horn, 0);
   }
-  if (rng() < 0.6) k.palito(pick<PalitoTypeId>(rng, ["curvo", "corto", "grueso"]), v(0, yc + 0.02, -(h + 0.4 * r)), v(0, 0.5, -1));
+  if (rng() < 0.6) k.palito(pick<PalitoTypeId>(rng, ["curvo", "largo", "grueso"]), v(0, yc + 0.02, -(h + 0.4 * r)), v(0, 0.5, -1));
 };
 
 const pogo: Template = (k, rng) => {
   const torso = pick<ChizitoTypeId>(rng, ["gordo", "fino"]);
   const { radius: r, halfLength: h } = shape(torso);
-  const leg = pick<PalitoTypeId>(rng, ["grueso", "grueso", "corto"]);
+  const leg = pick<PalitoTypeId>(rng, ["grueso", "grueso", "largo"]);
   const L = PALITO_TYPES[leg].shape.length;
   const yc = L + h + 0.35 * r;
   k.palito(leg, v(0, L, 0), v(0, -1, 0));
@@ -210,17 +210,17 @@ const worm: Template = (k, rng) => {
   });
   for (let i = 0; i < count - 1; i++) {
     const y = Math.min(shape(types[i]).radius, shape(types[i + 1]).radius);
-    k.palito("corto", v(0, y, fronts[i] - 0.06), v(0, 0, 1));
+    k.palito("largo", v(0, y, fronts[i] - 0.06), v(0, 0, 1));
   }
   const front = types[count - 1];
   const fr = shape(front).radius;
   const tip = fronts[count - 1];
   if (rng() < 0.55) {
     // trompa con maza: mazazo
-    const snout = k.palito(pick<PalitoTypeId>(rng, ["corto", "grueso"]), v(0, fr, tip - 0.08), v(0, 0.15, 1));
+    const snout = k.palito(pick<PalitoTypeId>(rng, ["largo", "grueso"]), v(0, fr, tip - 0.08), v(0, 0.15, 1));
     k.skewer("corto", snout, rng() < 0.5 ? 0 : 1);
   } else {
-    for (const s of [-1, 1]) k.palito("corto", v(s * 0.03, fr + 0.05, tip - fr), v(s * 0.3, 1, 0.2));
+    for (const s of [-1, 1]) k.palito("largo", v(s * 0.03, fr + 0.05, tip - fr), v(s * 0.3, 1, 0.2));
   }
 };
 

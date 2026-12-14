@@ -1,10 +1,11 @@
-import { useThree } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
 import { useChizitoAssets } from "../useChizitoAssets";
-import { BACKGROUND, LIGHT, SHADOW_EXTENT } from "./lighting";
+import Backdrop from "./Backdrop";
+import { LIGHT, SHADOW_EXTENT } from "./lighting";
 
 // Una sola vez por página: el RectAreaLight necesita sus tablas
 RectAreaLightUniformsLib.init();
@@ -12,7 +13,7 @@ RectAreaLightUniformsLib.init();
 /**
  * Rig de luces (receta de estudio adaptada a una mesa de cumpleaños):
  * - Entorno RoomEnvironment: reflejos creíbles y luz ambiente suave.
- * - Sol: la luz de ventana, cálido, con sombras suaves y largas.
+ * - Sol: cálido, con sombras suaves y largas, filtrado por hojas que se mueven con el viento.
  * - Relleno frío del cielo del lado opuesto.
  * - Softbox atrás: el reflejo suave que recorre la corteza brillante del palito.
  * - Hemisferio: rebote cálido de la mesa.
@@ -20,7 +21,9 @@ RectAreaLightUniformsLib.init();
 export default function Studio() {
   const gl = useThree((s) => s.gl);
   const get = useThree((s) => s.get);
-  const { windowLight } = useChizitoAssets();
+  const { leafLight } = useChizitoAssets();
+
+  useFrame((state) => leafLight.setTime(state.clock.elapsedTime));
 
   useEffect(() => {
     const { scene } = get();
@@ -38,14 +41,13 @@ export default function Studio() {
   }, [gl, get]);
 
   const sunPosition = useMemo(
-    () => windowLight.sunDirection.clone().multiplyScalar(12),
-    [windowLight],
+    () => leafLight.sunDirection.clone().multiplyScalar(12),
+    [leafLight],
   );
 
   return (
     <>
-      <color attach="background" args={[BACKGROUND]} />
-      <fog attach="fog" args={[BACKGROUND, 8, 28]} />
+      <Backdrop />
 
       <directionalLight
         position={sunPosition}

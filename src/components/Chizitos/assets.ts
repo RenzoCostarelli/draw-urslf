@@ -1,10 +1,12 @@
 import * as THREE from "three";
 import { createFoamMaterial } from "./materials/foamMaterial";
-import { WindowLight } from "./materials/windowLight";
-import { PLATE_PAPER, TABLECLOTH, WINDOW_LIGHT } from "./scene/lighting";
+import { LeafLight } from "./materials/leafLight";
+import { LEAF_LIGHT, LEAF_TEXTURE, PLATE_PAPER, WOOD } from "./scene/lighting";
 import { createFoamTextures } from "./textures/foamTextures";
+import { createLeafShadowTexture } from "./textures/leafTextures";
 import { createPalitoTextures } from "./textures/palitoTextures";
 import { createPaperTextures } from "./textures/paperTextures";
+import { createWoodTextures } from "./textures/woodTextures";
 
 /**
  * Texturas y materiales compartidos por todas las piezas. Generarlos es trabajo
@@ -18,16 +20,20 @@ export const PALITO_VARIANTS = 4;
 const FOAM_TILE = 0.1;
 /** La miga del palito tiene poros un poco más chicos. */
 const CRUMB_TILE = 0.07;
-/** Repetición de los pliegues del mantel: 30 cm. */
-const TABLECLOTH_TILE = 3;
-export const TABLECLOTH_SIZE = 60;
+/**
+ * Una repetición de la madera: 6 tablas de 11 cm de ancho por 1,32 m de largo.
+ * La geometría de la mesa pone las UV en estas unidades (ver PartyTable).
+ */
+const WOOD_PLANKS = 6;
+export const WOOD_TILE_ACROSS = 6.6;
+export const WOOD_TILE_ALONG = 13.2;
 
 export interface ChizitoAssets {
-  windowLight: WindowLight;
+  leafLight: LeafLight;
   chizito: THREE.MeshPhysicalMaterial;
   crumb: THREE.MeshPhysicalMaterial;
   palito: THREE.MeshPhysicalMaterial[];
-  tablecloth: THREE.MeshStandardMaterial;
+  table: THREE.MeshStandardMaterial;
   plate: THREE.MeshStandardMaterial;
   dispose(): void;
 }
@@ -42,7 +48,15 @@ function buildAssets(maxAnisotropy: number): ChizitoAssets {
     return t;
   };
 
-  const windowLight = new WindowLight(WINDOW_LIGHT);
+  const leafMap = keep(
+    createLeafShadowTexture({
+      size: coarse ? LEAF_TEXTURE.coarseSize : LEAF_TEXTURE.size,
+      seed: LEAF_TEXTURE.seed,
+      tile: LEAF_LIGHT.tile,
+      range: LEAF_LIGHT.range,
+    }),
+  );
+  const leafLight = new LeafLight(LEAF_LIGHT, leafMap);
 
   // ---------- Espuma: chizito y miga ----------
   const foam = createFoamTextures(size, 7);
@@ -115,23 +129,25 @@ function buildAssets(maxAnisotropy: number): ChizitoAssets {
     });
   });
 
-  // ---------- Mantel y plato ----------
-  const cloth = createPaperTextures({
-    size,
-    seed: 11,
-    color: TABLECLOTH,
-    creases: true,
-    roughness: 0.82,
+  // ---------- Mesa de madera y plato ----------
+  // Todo el relieve (juntas, veta, poros, rayones) va en el normal map
+  const wood = createWoodTextures({
+    width: size,
+    height: size,
+    seed: 41,
+    planks: WOOD_PLANKS,
+    tileAcross: WOOD_TILE_ACROSS,
+    tileAlong: WOOD_TILE_ALONG,
+    ...WOOD,
   });
-  const clothRepeat = TABLECLOTH_SIZE / TABLECLOTH_TILE;
-  for (const t of [cloth.map, cloth.normalMap, cloth.roughnessMap]) {
-    keep(t).repeat.set(clothRepeat, clothRepeat);
-  }
-  const tablecloth = new THREE.MeshStandardMaterial({
-    map: cloth.map,
-    normalMap: cloth.normalMap,
-    normalScale: new THREE.Vector2(0.6, 0.6),
-    roughnessMap: cloth.roughnessMap,
+  keep(wood.map);
+  keep(wood.normalMap);
+  keep(wood.roughnessMap);
+  const table = new THREE.MeshStandardMaterial({
+    map: wood.map,
+    normalMap: wood.normalMap,
+    normalScale: new THREE.Vector2(1, 1),
+    roughnessMap: wood.roughnessMap,
     roughness: 1,
   });
 
@@ -153,15 +169,15 @@ function buildAssets(maxAnisotropy: number): ChizitoAssets {
     roughness: 1,
   });
 
-  const materials = [chizito, crumb, ...palito, tablecloth, plate];
-  for (const m of materials) windowLight.patch(m);
+  const materials = [chizito, crumb, ...palito, table, plate];
+  for (const m of materials) leafLight.patch(m);
 
   return {
-    windowLight,
+    leafLight,
     chizito,
     crumb,
     palito,
-    tablecloth,
+    table,
     plate,
     dispose() {
       for (const m of materials) m.dispose();

@@ -1,15 +1,20 @@
 /**
- * Catálogo de piezas: 3 formas de chizito y 4 de palito. Cada tipo se puede usar
- * varias veces en un muñeco. El primero de cada lista es el de por defecto.
+ * Catálogo de piezas: 3 formas de chizito y 5 de palito. Cada tipo se puede usar
+ * varias veces en un muñeco. El primero de cada lista es el de por defecto (el
+ * curvo, entre los palitos).
  *
  * Escala: 1 unidad = 10 cm (la misma que el rig de estudio, así sombras y bias
- * se reusan sin ajustar). Un chizito fino mide ~4.5 cm; el palito corto, el de
- * todos los días, 0.65 veces eso, y el más largo (el quebrado) 0.9 veces.
- * Ninguno llega al palito largo que había antes (1.25 veces): era demasiado.
+ * se reusan sin ajustar). Un chizito fino mide ~4.5 cm; el palito largo, el de
+ * todos los días, 0.65 veces eso; el corto, la mitad del largo; y el más largo
+ * (el quebrado) 0.9 veces. Ninguno llega al palito largo de la primera versión
+ * (1.25 veces): era demasiado.
+ *
+ * 2026-12-14: el palito "corto" pasó a llamarse "largo" y se agregó un "corto"
+ * nuevo (la mitad de largo). Los diseños guardados antes se migran (ver history.ts).
  */
 
 export type ChizitoTypeId = "gordo" | "fino" | "corto";
-export type PalitoTypeId = "corto" | "curvo" | "grueso" | "quebrado";
+export type PalitoTypeId = "curvo" | "largo" | "corto" | "grueso" | "quebrado";
 
 export interface ChizitoShape {
   /** Radio. El ancho casi no varía a lo largo. */
@@ -105,23 +110,39 @@ export const CHIZITO_TYPES: Record<ChizitoTypeId, ChizitoType> = {
 const CHIZITO_LENGTH =
   2 * (CHIZITO_TYPES.fino.shape.radius + CHIZITO_TYPES.fino.shape.halfLength);
 
+/** Largo del palito de todos los días (el largo); el corto es la mitad. */
+const EVERYDAY_LENGTH = CHIZITO_LENGTH * 0.65;
+
 export const PALITO_TYPES: Record<PalitoTypeId, PalitoType> = {
-  corto: {
-    id: "corto",
-    name: "Corto",
+  largo: {
+    id: "largo",
+    name: "Largo",
     description:
       "El de todos los días: una punta de fábrica y la otra quebrada.",
     shape: {
-      length: CHIZITO_LENGTH * 0.65,
+      length: EVERYDAY_LENGTH,
       radius: 0.028,
       bend: 0.02,
       ends: ["redondeada", "partida"],
     },
   },
+  corto: {
+    id: "corto",
+    name: "Corto",
+    description: "Un pedacito del fondo de la bolsa: cuello cortito, nariz o púa.",
+    shape: {
+      // un tercio del largo (y después un 15 % más) resultó demasiado corto: la mitad
+      length: EVERYDAY_LENGTH * 0.5,
+      radius: 0.028,
+      bend: 0.01,
+      ends: ["redondeada", "partida"],
+    },
+  },
   curvo: {
     id: "curvo",
-    name: "Curvo",
-    description: "Se torció en el horno. Gancho o marcha zamba.",
+    // el de por defecto: se muestra como "Normal" (el id sigue siendo curvo)
+    name: "Normal",
+    description: "El de por defecto, apenas torcido en el horno. Gancho o marcha zamba.",
     shape: {
       length: CHIZITO_LENGTH * 0.85,
       radius: 0.027,
@@ -156,14 +177,23 @@ export const PALITO_TYPES: Record<PalitoTypeId, PalitoType> = {
 
 export const CHIZITO_ORDER: ChizitoTypeId[] = ["gordo", "fino", "corto"];
 export const PALITO_ORDER: PalitoTypeId[] = [
-  "corto",
   "curvo",
+  "largo",
+  "corto",
   "grueso",
   "quebrado",
 ];
+
+/** El palito de todos los días: la medida de las patas del cuerpo recién puesto. */
+export const EVERYDAY_PALITO: PalitoTypeId = "largo";
 
 /** Tipos que cambiaron de nombre o se sacaron del catálogo (2026-12-13): para los diseños guardados. */
 export const RENAMED_CHIZITOS: Record<string, ChizitoTypeId> = {
   normal: "fino",
 };
-export const RENAMED_PALITOS: Record<string, PalitoTypeId> = { largo: "corto" };
+/**
+ * Palitos de los diseños guardados con el catálogo anterior (clave v1): el
+ * "corto" de entonces es el "largo" de ahora, y el "largo" de la primera
+ * versión, que ya se había pasado a corto, también.
+ */
+export const LEGACY_PALITOS: Record<string, PalitoTypeId> = { corto: "largo", largo: "largo" };

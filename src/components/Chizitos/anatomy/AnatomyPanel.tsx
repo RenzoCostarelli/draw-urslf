@@ -19,7 +19,8 @@ const ROLE_LABELS: Record<LimbRole, [string, string]> = {
   cola: ["cola", "colas"],
 };
 
-const STANCE_LABELS = { camina: "Camina", salta: "Salta en una pata", rueda: "Rueda / se arrastra" };
+/** Cómo anda, solo si se distingue: caminar es lo de todos y no se menciona. */
+const STANCE_LABELS = { camina: null, salta: "Salta en una pata", rueda: "Rueda / se arrastra" };
 const BALANCE_LABELS = { estable: "estable", dinámico: "equilibrio dinámico", "se cae": "se cae" };
 
 /** Panel HTML con lo que el análisis dedujo del muñeco (con `onClose`, se puede cerrar). */
@@ -67,8 +68,8 @@ export default function AnatomyPanel({
       <p className="mt-1 text-neutral-700">
         {STANCE_LABELS[anatomy.stance]}
         <span className={anatomy.balance === "se cae" ? "text-red-600" : "text-neutral-500"}>
-          {" "}
-          · {BALANCE_LABELS[anatomy.balance]}
+          {STANCE_LABELS[anatomy.stance] && " · "}
+          {BALANCE_LABELS[anatomy.balance]}
         </span>
       </p>
       <p className="text-xs text-neutral-500">

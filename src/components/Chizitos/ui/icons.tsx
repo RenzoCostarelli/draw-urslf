@@ -19,6 +19,30 @@ function Svg({ children, size = 20 }: { children: ReactNode; size?: number }) {
   );
 }
 
+/** Lápiz chico: cambiar el nombre. */
+export const IconPencil = () => (
+  <Svg size={15}>
+    <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z" />
+  </Svg>
+);
+
+/** Signo de pregunta en un círculo: la ayuda de los controles. */
+export const IconHelp = () => (
+  <Svg>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.8" />
+    <circle cx="12" cy="17" r="0.9" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
+/** Flecha del puntero: herramienta Seleccionar. */
+export const IconSelect = () => (
+  <Svg>
+    <path d="M5 3.5 18.5 10l-6 1.8-2.6 5.7z" />
+    <path d="m12.6 11.9 4.9 4.9" />
+  </Svg>
+);
+
 export const IconRotate = () => (
   <Svg>
     <path d="M20.5 12a8.5 8.5 0 1 1-2.5-6" />

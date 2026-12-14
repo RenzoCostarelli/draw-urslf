@@ -11,7 +11,7 @@ Juego WebGL: el usuario arma un muñeco con chizitos y palitos (como en los cump
 | Tema | Decisión |
 |---|---|
 | Ruta | `/lab/chizitos-builder` |
-| Catálogo | **3 chizitos** (gordo, fino, corto) y **4 palitos** (corto, curvo, grueso, quebrado). El primero de cada lista es el de por defecto. Cada tipo se puede repetir, con un límite total de piezas. (2026-12-13: se sacó el palito largo por demasiado largo y el chizito normal pasó a llamarse fino; los diseños guardados se migran al cargar.) |
+| Catálogo | **3 chizitos** (gordo, fino, corto) y **5 palitos** (normal —id `curvo`—, largo, corto, grueso, quebrado). El primero de cada lista es el de por defecto (el normal, entre los palitos). Cada tipo se puede repetir, con un límite total de piezas. (2026-12-13: se sacó el palito largo por demasiado largo y el chizito normal pasó a llamarse fino; los diseños guardados se migran al cargar. 2026-12-14: el palito corto pasó a llamarse largo, se agregó un corto de la mitad de ese largo (1/3 y 1/3 × 1.15 resultaron demasiado cortos) y el curvo, ahora por defecto, se muestra como «Normal»; los diseños guardados con la clave v1 se migran corto → largo.) |
 | Geometría | Procedural por ahora. Más adelante el usuario modela los chizitos en Blender y reemplazan la geometría con la misma API. |
 | Pelea | **Pelean solos (IA contra IA)**. Se mantiene una interfaz de controlador común para sumar control del jugador después. |
 | Física | **Sin Rapier.** Física propia y liviana para el KO y los escombros (mejor control del gamefeel y sin ~1.5 MB de WASM). |
@@ -22,7 +22,7 @@ Juego WebGL: el usuario arma un muñeco con chizitos y palitos (como en los cump
 
 - **Chizito:** espuma de maíz inflada, **amarillo pálido / crema** (no naranja). Cápsula lisa de **ancho casi constante**, a lo sumo un estrangulamiento muy leve. Poros visibles y un **brillo aceitoso con destellos chiquitos**.
   - Se descartó: grumos y burbujas con paredes (parecía pollo frito), domos parejos (cáscara de limón), polvo tipo Cheeto naranja, formas irregulares.
-- **Palito:** sin sal. El de todos los días es el **corto: 0.65 × un chizito fino** (2.9 cm), con una punta quebrada. Los otros son algo más largos (grueso 0.75×, curvo 0.85×, quebrado 0.9×) y **ninguno llega a 1.25×** (el largo que había antes, que resultó demasiado largo).
+- **Palito:** sin sal. El de todos los días es el **largo: 0.65 × un chizito fino** (2.9 cm), con una punta quebrada (es la medida de las patas del cuerpo recién puesto). El **corto** es la mitad de eso (~1.45 cm). Los otros son algo más largos (grueso 0.75×, normal/curvo 0.85×, quebrado 0.9×) y **ninguno llega a 1.25×** (el largo que había antes, que resultó demasiado largo).
 - **Chizito por defecto:** el gordo (el cuerpo de casi todos los muñecos).
 
 ---
@@ -44,15 +44,17 @@ src/components/Chizitos/
   textures/*.ts               espuma, corteza, papel (DataTextures generadas en CPU)
   materials/shaderPatch.ts    varios parches onBeforeCompile por material
   materials/foamMaterial.ts   triplanar, cavidad, SSS falso, destellos de aceite
-  materials/windowLight.ts    sol por una ventana con sombra del marco
+  materials/leafLight.ts      sol filtrado por hojas (rama cercana nítida + copa difusa, con viento); textura en textures/leafTextures.ts
+  textures/woodTextures.ts    mesa de madera: color, normal y roughness procedurales (juntas, veta, poros, rayones)
   assets.ts                   genera y cachea texturas y materiales compartidos
-  scene/                      Studio (luces), PartyTable, Effects (N8AO, tone mapping, SMAA), calidad automática (quality.ts, QualityMonitor)
+  scene/                      Studio (luces), Backdrop (foto del patio desenfocada, con paralaje; niebla de un color sacado de la foto; descartado: que la mesa leyera la foto en pantalla, se veía como un reflejo y se desfasaba), PartyTable (tapa de 3,2 × 1,98 m, tablas a lo largo), Effects (N8AO, tone mapping, SMAA), calidad automática (quality.ts, QualityMonitor)
   pieces/                     <Chizito>, <Palito>, <Doll design>
   anatomy/                    capa de debug (AnatomyOverlay), escena y panel de la vista Anatomía
   builder/placement.ts        dónde va cada pieza, espejo, imanes, puntas libres, validación (sin React)
   builder/history.ts          deshacer/rehacer, renombrar (fuera del historial), nombres al azar, guardado en localStorage
   builder/BuilderScene.tsx    mouse (o dedo) sobre el muñeco, fantasmas, borrar
-  builder/BuilderToolbar.tsx  Diseño en la barra: panel (nombre, pestañas Partes/Plantillas, herramientas) y riel de íconos
+  builder/BuilderToolbar.tsx  Diseño: panel (nombre, pestañas Partes/Plantillas), riel de íconos (piezas) y BuilderActions (nuevo muñeco «+», seleccionar, sacar, girar, simetría, deshacer, rehacer: barra flotante arriba al centro)
+  builder/selection.ts        herramienta Seleccionar: qué pieza se puede girar (rotateRule), girar y sacar con espejo
   builder/templatePhotos.ts   fotos de las plantillas (builder/templates/*.webp), en el orden de PRESETS
   rig/buildRig.ts             segmentos rígidos (cuerpo, miembros, huesos) con pivotes hundidos en el chizito; datos de las patas
   rig/motor.ts                DollMotor: marcha, saltos, arrastre y resortes por frame (sin React)
@@ -65,7 +67,7 @@ src/components/Chizitos/
   fight/moves.ts              golpes desde los ataques: segmento, fases, duraciones, alcance, direcciones
   fight/fighter.ts            Fighter: diseño que se rompe, rig/motor, golpe en curso, vida por pieza
   fight/ai.ts                 IA por utilidad (FighterController)
-  fight/player.ts             PlayerController: teclado, joystick, golpe elegido y click; nombres de los golpes
+  fight/player.ts             PlayerController: teclado (E pega), joystick, golpe elegido y toque; nombres de los golpes
   fight/rival.ts              rival con seed sobre plantillas, con presupuesto parecido
   fight/sim.ts                FightSim: golpes barridos, daño, reacciones, fin, cámara, piezas a dibujar
   fight/FightScene.tsx        escena: piezas por matriz, migas instanciadas, cámara que encuadra y tiembla
@@ -78,9 +80,10 @@ src/components/Chizitos/
 - El diseño admite piezas dañadas: `PalitoPart.span` (el pedazo que queda de un palito partido, en fracciones del largo; posición y orientación siguen siendo las del entero) y `ChizitoPart.bites` (mordidas en espacio local). `palitoAxis`, `analyze` y la geometría las respetan; el constructor nunca las usa.
 
 Los modos se eligen arriba de la barra de la izquierda (ver la fase 7):
-- **Diseño** (el principal): el constructor. Nombre editable, pestañas Partes (por defecto) y Plantillas (fotos), herramientas en íconos, estadísticas a pedido.
-- **Modo libre**: al entrar, la prueba (cae al plato). Si es estable, se maneja con WASD/flechas (o joystick), 1 a n eligen el golpe y el click lo tira. En desarrollo, "Paseo solo" y "Pies" (apoyos en verde, pies en el aire en naranja y su lugar ideal).
-- **Pelear**: tu muñeco (solo si es estable) contra un rival generado. Vida de los dos, avisos de cada golpe, resultado con "Revancha" y "Otro rival". `?rival=123` en la URL repite un rival. En desarrollo, `window.__fight` es la simulación (y `sim.followCamera = false` suelta la cámara).
+- **Diseño** (el principal): el constructor. Nombre editable, pestañas Partes (por defecto) y Plantillas (fotos), herramientas en una barra arriba al centro de la escena (Seleccionar con V: click en una pieza, Supr la saca, R la gira si se puede, Esc la suelta), estadísticas a pedido.
+  - Qué se gira con Seleccionar: el cuerpo solo (parado/acostado); un chizito ensartado en un único palito (alineado/cruzado/cruzado al revés); un palito normal (curvo) o quebrado con una punta libre (90° sobre su eje). No: el cuerpo con piezas, un chizito con 2+ palitos, un palito que une dos chizitos, un palito recto. El giro se valida como al poner piezas y no puede cambiar las uniones.
+- **Modo libre**: al entrar, la prueba (cae al plato). Enfrente está **Sparring** como saco de boxeo: es FightSim en modo sparring (setup.sparring), así los golpes muerden, sacan migas, parten palitos y muestran el daño igual que en la pelea; el saco no se mueve ni pega, tu muñeco no se lastima, no hay tiempo ni fin, la cámara es libre y, cuando el saco se desarma, vuelve a aparecer a los 2.5 s. Los golpes apuntan al saco si está adelante (±70°) y cerca (1.3 u); si no, al frente. La ayuda de los controles es un «?» arriba a la derecha (al lado del sonido); el golpe elegido se ve solo en la barra lateral (no hay cartel abajo). Si es estable, se maneja con WASD/flechas (o joystick), 1 a n eligen el golpe y la E lo tira (en pantallas táctiles, un toque o «¡Pegar!»). En desarrollo, "Paseo solo" y "Pies" (apoyos en verde, pies en el aire en naranja y su lugar ideal).
+- **Pelear**: tu muñeco (solo si es estable) contra un rival generado. Vida de los dos (mismo color, de verde a rojo según baja, con el tramo perdido que se vacía con retraso), el daño de cada golpe como un número animado en el lugar del golpe (fight/DamagePopups.tsx, HTML pegado al punto 3D) (sin el nombre del golpe; solo avisa «¡Se partió!» / «¡Se desmigajó!»), resultado con "Revancha" y "Otro rival". `?rival=123` en la URL repite un rival. En desarrollo, `window.__fight` es la simulación (y `sim.followCamera = false` suelta la cámara).
 - **Piezas** (solo en desarrollo): el catálogo y el muñeco de referencia. Botones "Otra tanda" (nuevas seeds) y "Nombres".
 - **Anatomía** (solo en desarrollo): tu muñeco (por defecto) o uno de los 5 presets, con el esqueleto deducido (miembros por color, codo/rodilla, huesos, torso, cabeza, centro de masa, apoyos) y el panel con locomoción, equilibrio, stats y ataques.
 - Se agregó `postprocessing` como dependencia directa (misma versión que ya estaba) para `ToneMappingMode.NEUTRAL`.
@@ -106,7 +109,7 @@ Los modos se eligen arriba de la barra de la izquierda (ver la fase 7):
 | Cuadrúpedo | camina, estable; 4 piernas, cola, cuello → cabeza |
 | Trípode con maza | camina, estable; 3 piernas, brazo con maza, brazo con codo |
 | Gusano | rueda, estable; 2 antenas, columna de 3 chizitos |
-| Pogo | salta, equilibrio dinámico; 1 pierna, 2 brazos, cabeza |
+| Sparring (antes Pogo) | salta, equilibrio dinámico; 1 pierna, 2 brazos, cabeza; es el saco de boxeo del modo libre |
 
 Detalles de la implementación (lo que sigue describe el diseño original):
 
@@ -166,8 +169,8 @@ Cómo quedó:
 - **Hitboxes**: cadenas de cápsulas de las piezas reales (el chizito una cápsula, el palito 5 tramos sobre su eje), barridas entre el frame anterior y este en subpasos.
 - **Daño por pieza**: impulso = masa del miembro × velocidad de cierre en el punto de contacto. Un chizito pierde espuma (0.6 cm³ por g·u/s, a lo sumo el 28 % del chizito por golpe: hacen falta 4), le queda una mordida (cráter de borde desmigajado, más claro adentro) y tira migas; sin espuma se desmigaja. Un palito junta esfuerzo (impulso × distancia a donde está clavado) y se parte al pasar 1.4e5·r³, entre la salida del chizito y el golpe (el quebrado, por la bisagra). Lo que queda suelto se cae como cuerpo rígido y se re-corre `analyze()`: renguea (2 patas → salta en una), pierde el ataque o queda una maza tirada. La pieza que pega también sufre un poco (30 %).
 - **Reacción**: empujón y ladeo (resorte) según masa y estabilidad; los pies apoyados se quedan y la marcha los alcanza (trastabilla). Un golpe fuerte corta la carga del otro.
-- **Fin**: KO si se desmigaja el chizito del cuerpo, no se para o le queda < 15 % de vida (se desarma pieza por pieza, cámara lenta ×0.25); fuera del plato si un golpe lo lleva más allá de r = 1.42 (sale entero, dando vueltas, y cae en el mantel); por puntos a los 90 s. El ganador festeja con saltitos.
-- **Física casera** (`fight/physics.ts`): impulsos secuenciales con rozamiento, plato como función de altura (fondo, pared, labio, mesa), choques entre cadenas de cápsulas, las piezas que arrancan encimadas no chocan hasta separarse, cuerpos dormidos. Gravedad bajada a 40 u/s². Migas: partículas con rebote en dos `InstancedMesh` (espuma y miga de palito) con los mismos materiales; el parche de espuma y el de la ventana ahora tienen en cuenta `instanceMatrix`.
+- **Fin**: KO si se desmigaja el chizito del cuerpo, no se para o le queda < 15 % de vida (se desarma pieza por pieza, cámara lenta ×0.25); fuera del plato si un golpe lo lleva más allá de r = 1.42 (sale entero, dando vueltas, y cae en la mesa); por puntos a los 90 s. El ganador festeja con saltitos.
+- **Física casera** (`fight/physics.ts`): impulsos secuenciales con rozamiento, plato como función de altura (fondo, pared, labio, mesa), choques entre cadenas de cápsulas, las piezas que arrancan encimadas no chocan hasta separarse, cuerpos dormidos. Gravedad bajada a 40 u/s². Migas: partículas con rebote en dos `InstancedMesh` (espuma y miga de palito) con los mismos materiales; el parche de espuma y el de las hojas ahora tienen en cuenta `instanceMatrix`.
 - **Separación**: las huellas (cápsula del torso sobre el piso) no se encastran, y las piezas que se meten en el otro se empujan de a poco. Caminar contra el otro no lo saca del plato: solo los golpes.
 - **IA por utilidad** (`fight/ai.ts`): atacar (golpe listo, a tiro de la pieza más cercana del rival y de frente; los fuertes puntúan más), acercarse, retroceder (poca vida, recién golpeado o demasiado encima; no contra el borde) y rodear. Carácter por seed (agresividad, reflejos). Si se traba acercándose 1.5 s, pega con lo que más llega. `FighterController` es la interfaz para sumar al jugador.
 - **Rival** (`fight/rival.ts`): plantillas bípedo, cuadrúpedo, trípode, pogo y gusano con tipos y ángulos al azar; se descartan los que no se paran, tienen piezas encimadas o no pegan (80 % sirve), y se elige el de presupuesto de stats más parecido al del jugador. ~10 ms.
@@ -196,9 +199,9 @@ Pendiente de pulido (de las fases 3 y 5): la bandeja de copetín dentro de la es
 ### Fase 7: interfaz, modo libre y celulares — HECHA (2026-12-13)
 
 Pedido del usuario después de aprobar el MVP. Cómo quedó:
-- **Barra de la izquierda** (`ui/Sidebar.tsx`): abierta, el selector de modo y todo lo del modo; cerrada, un riel de íconos con lo más usado (piezas y herramientas en Diseño, golpes en Modo libre, otro rival en Pelear). En pantallas de menos de 768 px arranca cerrada y abierta va encima de la escena (se cierra al elegir algo). Nunca más alta que la escena: lo que no entra se scrollea adentro.
+- **Barra de la izquierda** (`ui/Sidebar.tsx`): abierta, el selector de modo y todo lo del modo; cerrada, un riel de íconos con lo más usado (piezas en Diseño; las herramientas van arriba al centro, golpes en Modo libre, otro rival en Pelear). En pantallas de menos de 768 px arranca cerrada y abierta va encima de la escena (se cierra al elegir algo). Nunca más alta que la escena: lo que no entra se scrollea adentro.
 - **Modos** en vez de la barra de pestañas: **Diseño** (antes Armar), **Modo libre** (antes Mover) y **Pelear**. Anatomía y Piezas solo en desarrollo (`import.meta.env.DEV`), en un recuadro punteado. Pelear está deshabilitado si tu muñeco es inestable (el motivo va en el tooltip y en una línea abajo del selector).
-- **Diseño:** nombre editable (renombrar no entra al historial; los muñecos nuevos arrancan con un nombre al azar de `NAMES` en `builder/history.ts`, y "Nuevo muñeco" deja el nombre seleccionado para escribir). Pestañas **Partes** (por defecto: chizitos, palitos, herramientas) y **Plantillas** (fotos de los 5 presets; reemplaza el muñeco, se deshace con deshacer y conserva el nombre). Sacar, girar, simetría, deshacer y rehacer son íconos. Se sacaron el selector "Muestras…" y el botón "Probar".
+- **Diseño:** el nombre es el título de la barra lateral, con un lápiz: click para cambiarlo en un diálogo (`ui/NameDialog.tsx`; renombrar no entra al historial). Al crear un muñeco con el «+» se abre el mismo diálogo con un nombre al azar de `NAMES` (`builder/history.ts`) ya seleccionado, y un dado para otro; «Después» se queda con el del azar. Pestañas **Partes** (por defecto: chizitos, palitos, herramientas) y **Plantillas** (fotos de los 5 presets; «Nuevo muñeco» es el «+» de la barra de arriba, al lado de Seleccionar; reemplaza el muñeco, se deshace con deshacer y conserva el nombre). Sacar, girar, simetría, deshacer y rehacer son íconos. Se sacaron el selector "Muestras…" y el botón "Probar".
 - **Estadísticas a pedido** (botón en Diseño y Modo libre; en Anatomía siempre). Se sacó el peso (la barra y los gramos); `Stats` ya no tiene `peso`.
 - **Modo libre:** al entrar, **la prueba** (la que antes era "Probar"): el muñeco cae al plato desde un poco más arriba y rebota (con un "toc"); si es inestable, vuelca (`rig/DropTest.tsx`) y aparece el aviso con "Ir a Diseño". Si es estable, es el mismo `Fighter` de la pelea sin rival, manejado por `PlayerController` (`fight/player.ts`): WASD/flechas para caminar, **1 a n** eligen el golpe y el **click** (sin arrastrar) lo tira; un click durante el golpe anterior se guarda 0.5 s. Sin rival, los golpes apuntan derecho al frente desde donde salen. Los golpes van ordenados por fuerza (como en `analyze`); si hay dos del mismo tipo, dice el lado ("Piña (izq.)": la izquierda del muñeco es +X). Zumbido al pegar.
 - **Celulares:** riel de íconos, joystick abajo a la izquierda y botón "¡Pegar!" abajo a la derecha en el modo libre (o tocar la escena); en el constructor, el fantasma se calcula también al apoyar el dedo (un toque no pasa por encima antes del click) y no se borra con el `pointerout` que llega antes del click; textos "Tocá…" en vez de "Hacé click…". En pantallas verticales el FOV vertical crece para que entre de ancho lo mismo que en una pantalla cuadrada (con 28° fijos el muñeco llenaba la pantalla). HUD de la pelea y estadísticas acomodados (las estadísticas van abajo, al lado del riel). El sonido es un ícono arriba a la derecha en desktop; en celulares, en el menú y el riel.
@@ -227,7 +230,7 @@ Pendiente:
 
 ## Notas técnicas
 
-- **Parches de shader:** usar siempre `addShaderPatch` ([materials/shaderPatch.ts](materials/shaderPatch.ts)); Three.js admite un solo `onBeforeCompile` y la luz de ventana y la espuma tocan el mismo shader. `patchText` avisa en desarrollo si un chunk cambió.
+- **Parches de shader:** usar siempre `addShaderPatch` ([materials/shaderPatch.ts](materials/shaderPatch.ts)); Three.js admite un solo `onBeforeCompile` y la luz entre hojas y la espuma tocan el mismo shader. `patchText` avisa en desarrollo si un chunk cambió.
 - **Luz:** el sol tiene que dominar sobre el ambiente (ver `LIGHT` en [scene/lighting.ts](scene/lighting.ts)); con mucho ambiente las sombras desaparecen y el plato se lava.
 - **Texturas:** se generan una vez detrás del loader (dos frames de espera) y se cachean; en pantallas táctiles van a la mitad de resolución.
 - **Verificación visual:** Chrome headless con la GPU real vía CDP (script `shot.mjs`, temporal) para sacar capturas con zoom y rotación de OrbitControls. Ojo: cortar la salida con `Select-Object -First` mata el proceso antes de capturar, y `--user-data-dir` tiene que ser una ruta absoluta (con una relativa Chrome no abre el puerto).

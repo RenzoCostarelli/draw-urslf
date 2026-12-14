@@ -1,27 +1,28 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { Fighter } from "../fight/fighter";
+import FightScene from "../fight/FightScene";
 import { WALK_KEYS, type PlayerController } from "../fight/player";
+import { FightSim } from "../fight/sim";
 import { fightSound } from "../fight/sound";
 import { PLATE_FLOOR_Y } from "../geometry/plateGeometry";
 import type { Anatomy } from "../model/anatomy";
-import type { DollDesign, Vec3 } from "../model/design";
-import { hashSeed, mulberry32 } from "../model/rng";
-import Doll, { Piece } from "../pieces/Doll";
+import type { DollDesign } from "../model/design";
+import { PRESETS } from "../model/presets";
+import { hashSeed } from "../model/rng";
+import Doll from "../pieces/Doll";
 import DropTest from "./DropTest";
-import { easeOutBounce, FALL_TIME } from "./fall";
 
 interface MotionSandboxProps {
   design: DollDesign;
   anatomy: Anatomy;
-  /** Quién lo maneja: teclado, joystick táctil, golpe elegido y click. */
+  /** Quién lo maneja: teclado (E pega), joystick táctil, golpe elegido y toque. */
   player: PlayerController;
   /** Marcas de los pies: apoyados, en el aire y su lugar ideal. */
   debug: boolean;
 }
 
-/** Si el puntero se movió más que esto entre apretar y soltar, fue para girar la cámara. */
+/** Si el dedo se movió más que esto entre apoyar y soltar, fue para girar la cámara. */
 const CLICK_SLOP = 6;
 /** Altura extra desde la que cae al entrar (u): la prueba se ve aunque ya esté apoyado. */
 const DROP_EXTRA = 0.25;
@@ -43,39 +44,46 @@ export default function MotionSandbox(props: MotionSandboxProps) {
   return <PlayableDoll {...props} />;
 }
 
+/** El muñeco de práctica del modo libre (la plantilla Sparring). */
+const SPARRING = PRESETS.find((p) => p.name === "Sparring") ?? PRESETS[PRESETS.length - 1];
+
 /**
- * El muñeco manejado por el jugador. Es el mismo `Fighter` de la pelea
- * (marcha, golpes, resortes) sin rival: los golpes apuntan al frente. Las
- * piezas se ponen por matriz en cada frame, sin re-render.
+ * El muñeco manejado por el jugador, con Sparring enfrente como saco de
+ * boxeo: es la simulación de la pelea en modo sparring (ver `FightSim`), así
+ * los golpes muerden, sacan migas y parten palitos igual que en una pelea. El
+ * saco no se mueve ni pega; cuando lo desarman, vuelve a aparecer. Tu muñeco
+ * no se lastima. Al entrar, la prueba: cae desde un poco más arriba.
  */
 function PlayableDoll({ design, anatomy, player, debug }: MotionSandboxProps) {
-  const fighter = useMemo(() => {
-    const rng = mulberry32(hashSeed("libre", design.parts.length));
-    const f = new Fighter(0, design.name, design, { x: 0, z: 0, yaw: 0 }, player, rng);
-    // el primer click ya pega
-    f.cooldown = 0;
-    f.onStrike = (move) =>
-      fightSound.play(
-        { type: "strike", attacker: 0, kind: move.kind, mass: move.mass, at: f.torsoCenter().toArray() as Vec3 },
-        1,
-        () => 0,
-      );
-    return f;
-  }, [design, player]);
+  const sim = useMemo(
+    () =>
+      new FightSim({
+        designs: [design, SPARRING],
+        names: [design.name, SPARRING.name],
+        seed: hashSeed("libre", design.parts.length),
+        sparring: { player, drop: Math.max(anatomy.groundY, 0) + DROP_EXTRA },
+      }),
+    [design, anatomy, player],
+  );
+  const fighter = sim.fighters[0];
 
-  const groups = useRef(new Map<string, THREE.Group>());
-  const hinges = useRef(new Map<string, THREE.Group>());
   const markers = useRef<THREE.Mesh[]>([]);
   const homes = useRef<THREE.Mesh[]>([]);
 
-  // teclado: caminar (los números para elegir el golpe los maneja la página)
+  // teclado: caminar y la E tira el golpe elegido (los números para elegirlo los maneja la página)
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const key = e.key.toLowerCase();
-      if (WALK_KEYS.has(key)) {
+      if (key === "e") {
+        e.preventDefault();
+        // mantenerla apretada no repite: un golpe por pulsación
+        if (e.repeat) return;
+        fightSound.unlock();
+        player.strike();
+      } else if (WALK_KEYS.has(key)) {
         player.keys.add(key);
         e.preventDefault();
       }
@@ -93,14 +101,15 @@ function PlayableDoll({ design, anatomy, player, debug }: MotionSandboxProps) {
     };
   }, [player]);
 
-  // click (o toque) sin arrastrar: tira el golpe elegido. Arrastrar gira la cámara.
+  // En pantallas táctiles, un toque sin arrastrar tira el golpe elegido (con
+  // mouse se pega con la E). Arrastrar gira la cámara.
   const gl = useThree((s) => s.gl);
   useEffect(() => {
     const el = gl.domElement;
     const pointers = new Map<number, { x: number; y: number }>();
     let tap = false;
     const onDown = (e: PointerEvent) => {
-      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (e.pointerType === "mouse") return;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       // con dos dedos es para hacer zoom
       tap = pointers.size === 1;
@@ -138,42 +147,8 @@ function PlayableDoll({ design, anatomy, player, debug }: MotionSandboxProps) {
   );
   useEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
 
-  // la prueba al entrar: cae desde donde estaba en el constructor (un poco más arriba) y rebota
-  const drop = useRef({ fighter, t: 0, from: Math.max(anatomy.groundY, 0) + DROP_EXTRA, landed: false });
-
-  useFrame((_, dtRaw) => {
-    const dt = Math.min(dtRaw, 1 / 20);
-    const d = drop.current;
-    if (d.fighter !== fighter) Object.assign(d, { fighter, t: 0, from: Math.max(anatomy.groundY, 0) + DROP_EXTRA, landed: false });
-    let lift = 0;
-    if (d.t < FALL_TIME) {
-      // cayendo: el jugador todavía no lo maneja
-      d.t += dt;
-      const k = Math.min(d.t / FALL_TIME, 1);
-      lift = d.from * (1 - easeOutBounce(k));
-      if (!d.landed && k >= 1 / 2.75) {
-        d.landed = true;
-        fightSound.play(
-          { type: "impact", speed: 2 + 4 * d.from, mass: anatomy.mass, at: fighter.torsoCenter().toArray() as Vec3 },
-          1,
-          () => 0,
-        );
-      }
-    } else fighter.update(dt, null, true);
-
-    for (const part of fighter.design.parts) {
-      const g = groups.current.get(part.id);
-      if (g) {
-        g.matrix.copy(fighter.matrixOf(part.id));
-        // la traslación en Y de la matriz (columna 4): todo el muñeco más arriba
-        g.matrix.elements[13] += lift;
-        g.matrixWorldNeedsUpdate = true;
-      }
-      if (part.kind === "palito" && part.hinge !== undefined) {
-        const h = hinges.current.get(part.id);
-        if (h) h.rotation.z = fighter.hingeAngle(part.id) ?? part.hinge;
-      }
-    }
+  // la simulación la avanza FightScene; acá solo las marcas de los pies
+  useFrame(() => {
     if (debug) {
       fighter.motor.legs.forEach((s, i) => {
         const m = markers.current[i];
@@ -188,33 +163,7 @@ function PlayableDoll({ design, anatomy, player, debug }: MotionSandboxProps) {
 
   return (
     <>
-      {fighter.design.parts.map((part) => (
-        <group
-          key={part.id}
-          matrixAutoUpdate={false}
-          ref={(g) => {
-            if (!g) {
-              groups.current.delete(part.id);
-              return;
-            }
-            groups.current.set(part.id, g);
-            g.matrix.copy(fighter.matrixOf(part.id));
-            g.matrixWorldNeedsUpdate = true;
-          }}
-        >
-          <Piece
-            part={part}
-            hingeRef={
-              part.kind === "palito" && part.hinge !== undefined
-                ? (h: THREE.Group | null) => {
-                    if (h) hinges.current.set(part.id, h);
-                    else hinges.current.delete(part.id);
-                  }
-                : undefined
-            }
-          />
-        </group>
-      ))}
+      <FightScene sim={sim} />
       {debug && (
         <group position-y={PLATE_FLOOR_Y}>
           {fighter.rig.legs.map((_, i) => (

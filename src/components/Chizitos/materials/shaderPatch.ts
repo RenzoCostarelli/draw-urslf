@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
 /**
- * Varios parches de GLSL sobre el mismo material (por ejemplo, la luz de ventana
+ * Varios parches de GLSL sobre el mismo material (por ejemplo, la luz entre hojas
  * y la espuma del chizito). Three.js admite un solo `onBeforeCompile`, así que
  * cada material guarda su lista de parches y los aplica en orden.
  *

@@ -1,10 +1,26 @@
-import { useMemo, useState, type ReactNode, type Ref } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { analyze, type Anatomy } from "../model/anatomy";
-import { CHIZITO_ORDER, CHIZITO_TYPES, PALITO_ORDER, PALITO_TYPES, type ChizitoTypeId, type PalitoTypeId } from "../model/catalog";
+import {
+  CHIZITO_ORDER,
+  CHIZITO_TYPES,
+  PALITO_ORDER,
+  PALITO_TYPES,
+  type ChizitoTypeId,
+  type PalitoTypeId,
+} from "../model/catalog";
 import type { DollDesign } from "../model/design";
 import { PRESETS } from "../model/presets";
 import { Button, Divider, Hint, IconButton, Section } from "../ui/controls";
-import { IconMirror, IconPlus, IconRedo, IconRemove, IconRotate, IconStats, IconUndo } from "../ui/icons";
+import {
+  IconMirror,
+  IconPlus,
+  IconRedo,
+  IconRemove,
+  IconRotate,
+  IconSelect,
+  IconStats,
+  IconUndo,
+} from "../ui/icons";
 import type { BuilderTool } from "./BuilderScene";
 import { LIMITS } from "./placement";
 import { TEMPLATE_PHOTOS } from "./templatePhotos";
@@ -13,33 +29,74 @@ const CHIZITO_FILL = "#f2d36b";
 const CHIZITO_STROKE = "#c9a23c";
 const PALITO = "#c98d4c";
 
-type PieceTool = Exclude<BuilderTool, { kind: "borrar" }>;
+type PieceTool = Exclude<
+  BuilderTool,
+  { kind: "borrar" } | { kind: "seleccionar" }
+>;
 
 const PIECES: PieceTool[] = [
   ...CHIZITO_ORDER.map((type) => ({ kind: "chizito" as const, type })),
   ...PALITO_ORDER.map((type) => ({ kind: "palito" as const, type })),
 ];
 
-const pieceName = (p: PieceTool) => (p.kind === "chizito" ? CHIZITO_TYPES[p.type].name : PALITO_TYPES[p.type].name);
+const pieceName = (p: PieceTool) =>
+  p.kind === "chizito" ? CHIZITO_TYPES[p.type].name : PALITO_TYPES[p.type].name;
 
 const sameTool = (a: BuilderTool, b: BuilderTool) =>
-  a.kind === b.kind && (a.kind === "borrar" || a.type === (b as { type: string }).type);
+  a.kind === b.kind &&
+  (a.kind === "borrar" ||
+    a.kind === "seleccionar" ||
+    a.type === (b as { type: string }).type);
 
 /** Silueta de cada pieza para los botones. */
 function PieceIcon({ tool }: { tool: PieceTool }) {
   let shape: ReactNode;
   if (tool.kind === "chizito") {
-    const size: Record<ChizitoTypeId, [number, number]> = { gordo: [30, 17], fino: [30, 12], corto: [18, 12] };
+    const size: Record<ChizitoTypeId, [number, number]> = {
+      gordo: [30, 17],
+      fino: [30, 12],
+      corto: [18, 12],
+    };
     const [w, h] = size[tool.type];
-    shape = <rect x={20 - w / 2} y={12 - h / 2} width={w} height={h} rx={h / 2} fill={CHIZITO_FILL} stroke={CHIZITO_STROKE} />;
+    shape = (
+      <rect
+        x={20 - w / 2}
+        y={12 - h / 2}
+        width={w}
+        height={h}
+        rx={h / 2}
+        fill={CHIZITO_FILL}
+        stroke={CHIZITO_STROKE}
+      />
+    );
   } else {
     // largos a escala: el quebrado (el más largo) ocupa 30 px
-    const common = { stroke: PALITO, strokeLinecap: "round" as const, fill: "none" };
+    const common = {
+      stroke: PALITO,
+      strokeLinecap: "round" as const,
+      fill: "none",
+    };
     const icons: Record<PalitoTypeId, ReactNode> = {
-      corto: <line x1={9} y1={12} x2={31} y2={12} strokeWidth={4} {...common} />,
-      curvo: <path d="M7 16 Q20 4 33 16" strokeWidth={4} {...common} />,
-      grueso: <line x1={8} y1={12} x2={32} y2={12} strokeWidth={7} {...common} />,
-      quebrado: <polyline points="5,15 20,9 35,17" strokeWidth={4} strokeLinejoin="round" {...common} />,
+      largo: (
+        <line x1={9} y1={12} x2={31} y2={12} strokeWidth={4} {...common} />
+      ),
+      // la mitad del largo
+      corto: (
+        <line x1={14.5} y1={12} x2={25.5} y2={12} strokeWidth={4} {...common} />
+      ),
+      // apenas arqueado: con más curva parecía un bumerán
+      curvo: <path d="M7 14.5 Q20 8.5 33 14.5" strokeWidth={4} {...common} />,
+      grueso: (
+        <line x1={8} y1={12} x2={32} y2={12} strokeWidth={7} {...common} />
+      ),
+      quebrado: (
+        <polyline
+          points="5,15 20,9 35,17"
+          strokeWidth={4}
+          strokeLinejoin="round"
+          {...common}
+        />
+      ),
     };
     shape = icons[tool.type];
   }
@@ -50,18 +107,25 @@ function PieceIcon({ tool }: { tool: PieceTool }) {
   );
 }
 
-const STANCE = { camina: "Camina", salta: "Salta en una pata", rueda: "Se arrastra" };
+/** Cómo anda, solo si se distingue: caminar es lo de todos y no se menciona. */
+const STANCE = {
+  camina: null,
+  salta: "Salta en una pata",
+  rueda: "Se arrastra",
+};
 
-/** Cómo anda y qué golpes tiene (para las plantillas). */
+/** Cómo anda (si no camina) y qué golpes tiene (para las plantillas). */
 function describe(a: Anatomy) {
   const kinds = [...new Set(a.attacks.map((x) => x.kind))];
-  return kinds.length ? `${STANCE[a.stance]} · ${kinds.join(", ")}` : STANCE[a.stance];
+  return [STANCE[a.stance], kinds.join(", ")].filter(Boolean).join(" · ");
 }
 
 export interface BuilderToolsProps {
   design: DollDesign;
   tool: BuilderTool;
   onTool: (tool: BuilderTool) => void;
+  /** Tacho: saca la pieza elegida con Seleccionar o pasa a la herramienta de sacar. */
+  onRemove: () => void;
   symmetry: boolean;
   onSymmetry: () => void;
   onRotate: () => void;
@@ -69,13 +133,11 @@ export interface BuilderToolsProps {
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
+  /** Arranca un muñeco nuevo (vacío, con otro nombre). */
+  onNew: () => void;
 }
 
 export interface BuilderPanelProps extends BuilderToolsProps {
-  onRename: (name: string) => void;
-  nameRef?: Ref<HTMLInputElement>;
-  /** Arranca un muñeco nuevo (vacío, con otro nombre). */
-  onNew: () => void;
   /** Carga una plantilla (solo con el muñeco vacío). */
   onTemplate: (index: number) => void;
   statsOpen: boolean;
@@ -90,17 +152,30 @@ function useCounts(design: DollDesign) {
 }
 
 const isFull = (p: PieceTool, counts: { chizito: number; palito: number }) =>
-  p.kind === "chizito" ? counts.chizito >= LIMITS.chizito : counts.palito >= LIMITS.palito;
+  p.kind === "chizito"
+    ? counts.chizito >= LIMITS.chizito
+    : counts.palito >= LIMITS.palito;
 
 type PanelTab = "partes" | "plantillas";
 
-/** Diseño con la barra abierta: nombre, pestañas de partes (por defecto) y plantillas, y acciones. */
-export function BuilderPanel({ nameRef, onRename, onNew, onTemplate, statsOpen, onStats, ...props }: BuilderPanelProps) {
+/**
+ * Diseño con la barra abierta: pestañas de partes (por defecto) y plantillas,
+ * y estadísticas. El nombre es el título de la barra (ver Sidebar).
+ */
+export function BuilderPanel({
+  onTemplate,
+  statsOpen,
+  onStats,
+  ...props
+}: BuilderPanelProps) {
   const { design, tool, onTool } = props;
   const counts = useCounts(design);
   const empty = design.parts.length === 0;
   const [tab, setTab] = useState<PanelTab>("partes");
-  const templates = useMemo(() => (tab === "plantillas" ? PRESETS.map((p) => analyze(p)) : []), [tab]);
+  const templates = useMemo(
+    () => (tab === "plantillas" ? PRESETS.map((p) => analyze(p)) : []),
+    [tab],
+  );
 
   const pieceButton = (p: PieceTool, i: number) => (
     <button
@@ -111,7 +186,9 @@ export function BuilderPanel({ nameRef, onRename, onNew, onTemplate, statsOpen, 
       aria-pressed={sameTool(tool, p)}
       title={`${p.kind === "chizito" ? "Chizito" : "Palito"} ${pieceName(p).toLowerCase()} (${i + 1})`}
       className={`flex flex-col items-center rounded-xl px-0.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-35 ${
-        sameTool(tool, p) ? "bg-neutral-900 text-white shadow" : "text-neutral-700 hover:bg-white/80"
+        sameTool(tool, p)
+          ? "bg-neutral-900 text-white shadow"
+          : "text-neutral-700 hover:bg-white/80"
       }`}
     >
       <PieceIcon tool={p} />
@@ -121,20 +198,11 @@ export function BuilderPanel({ nameRef, onRename, onNew, onTemplate, statsOpen, 
 
   return (
     <>
-      <Section title="Nombre">
-        <input
-          ref={nameRef}
-          value={design.name}
-          onChange={(e) => onRename(e.target.value)}
-          placeholder="Ponele un nombre"
-          maxLength={28}
-          aria-label="Nombre del muñeco"
-          // 16 px en celulares: con menos, iOS hace zoom al escribir
-          className="w-full rounded-xl bg-white px-3 py-2 text-base font-semibold text-neutral-900 ring-1 ring-neutral-900/10 outline-none placeholder:font-normal placeholder:text-neutral-400 focus:ring-2 focus:ring-amber-400 md:text-sm"
-        />
-      </Section>
-
-      <div role="tablist" aria-label="Armar" className="grid grid-cols-2 gap-1 rounded-2xl bg-white/50 p-1">
+      <div
+        role="tablist"
+        aria-label="Armar"
+        className="grid grid-cols-2 gap-1 rounded-2xl bg-white/50 p-1"
+      >
         {(["partes", "plantillas"] as const).map((t) => (
           <button
             key={t}
@@ -143,7 +211,9 @@ export function BuilderPanel({ nameRef, onRename, onNew, onTemplate, statsOpen, 
             aria-selected={tab === t}
             onClick={() => setTab(t)}
             className={`rounded-xl px-2 py-1.5 text-sm font-medium transition-colors ${
-              tab === t ? "bg-neutral-900 text-white shadow" : "text-neutral-800 hover:bg-white/80"
+              tab === t
+                ? "bg-neutral-900 text-white shadow"
+                : "text-neutral-800 hover:bg-white/80"
             }`}
           >
             {t === "partes" ? "Partes" : "Plantillas"}
@@ -156,7 +226,7 @@ export function BuilderPanel({ nameRef, onRename, onNew, onTemplate, statsOpen, 
           <Hint>
             {empty
               ? "Partí de una plantilla y cambiala a tu gusto."
-              : "Cambia tu muñeco por la plantilla (el nombre se queda; con deshacer lo recuperás)."}
+              : "Reemplazá tu creación por una ya creada."}
           </Hint>
           <div className="grid grid-cols-2 gap-1.5">
             {PRESETS.map((p, i) => (
@@ -178,67 +248,120 @@ export function BuilderPanel({ nameRef, onRename, onNew, onTemplate, statsOpen, 
                   loading="lazy"
                   className="aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-105"
                 />
-                <span className="block truncate px-2 py-1 text-xs font-medium text-neutral-900">{p.name}</span>
+                <span className="block truncate px-2 py-1 text-xs font-medium text-neutral-900">
+                  {p.name}
+                </span>
               </button>
             ))}
           </div>
         </div>
       ) : (
         <div role="tabpanel" className="space-y-4">
-          <Section title="Chizitos" aside={`${counts.chizito}/${LIMITS.chizito}`}>
-            <div className="grid grid-cols-3 gap-1">{PIECES.slice(0, CHIZITO_ORDER.length).map((p, i) => pieceButton(p, i))}</div>
+          <Section
+            title="Chizitos"
+            aside={`${counts.chizito}/${LIMITS.chizito}`}
+          >
+            <div className="grid grid-cols-3 gap-1">
+              {PIECES.slice(0, CHIZITO_ORDER.length).map((p, i) =>
+                pieceButton(p, i),
+              )}
+            </div>
           </Section>
           <Section title="Palitos" aside={`${counts.palito}/${LIMITS.palito}`}>
             <div className="grid grid-cols-4 gap-1">
-              {PIECES.slice(CHIZITO_ORDER.length).map((p, i) => pieceButton(p, i + CHIZITO_ORDER.length))}
-            </div>
-          </Section>
-          <Section title="Herramientas">
-            <div className="flex justify-between">
-              <EditActions {...props} />
-              <IconButton label="Rehacer" shortcut="Ctrl+Shift+Z" disabled={!props.canRedo} onClick={props.onRedo}>
-                <IconRedo />
-              </IconButton>
+              {PIECES.slice(CHIZITO_ORDER.length).map((p, i) =>
+                pieceButton(p, i + CHIZITO_ORDER.length),
+              )}
             </div>
           </Section>
         </div>
       )}
 
-      <div className="grid gap-1.5">
-        <Button icon={<IconStats />} active={statsOpen} disabled={empty} onClick={onStats}>
-          Estadísticas
-        </Button>
-        {!empty && (
-          <Button icon={<IconPlus />} onClick={onNew}>
-            Nuevo muñeco
-          </Button>
-        )}
-      </div>
+      <Button
+        icon={<IconStats />}
+        active={statsOpen}
+        disabled={empty}
+        onClick={onStats}
+      >
+        Estadísticas
+      </Button>
     </>
   );
 }
 
-/** Sacar, girar, simetría y deshacer: en el panel y en el riel. */
-function EditActions(props: BuilderToolsProps) {
+/**
+ * Nuevo muñeco, seleccionar, sacar, girar, simetría, deshacer y rehacer: barra flotante
+ * arriba al centro de la escena, solo en Diseño (esté la barra lateral abierta
+ * o cerrada). Con Seleccionar, sacar y girar actúan sobre la pieza elegida.
+ */
+export function BuilderActions(props: BuilderToolsProps) {
+  const selecting = props.tool.kind === "seleccionar";
   return (
-    <>
-      <IconButton label="Sacar piezas" shortcut="Supr" active={props.tool.kind === "borrar"} onClick={() => props.onTool({ kind: "borrar" })}>
+    <div
+      role="toolbar"
+      aria-label="Herramientas"
+      className="absolute top-2 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-2xl bg-white/60 p-1 shadow-sm backdrop-blur-md md:top-3"
+    >
+      <IconButton
+        label="Nuevo muñeco"
+        disabled={props.design.parts.length === 0}
+        onClick={props.onNew}
+      >
+        <IconPlus />
+      </IconButton>
+      <IconButton
+        label="Seleccionar"
+        shortcut="V"
+        active={selecting}
+        onClick={() => props.onTool({ kind: "seleccionar" })}
+      >
+        <IconSelect />
+      </IconButton>
+      <IconButton
+        label={selecting ? "Sacar la pieza elegida" : "Sacar piezas"}
+        shortcut="Supr"
+        active={props.tool.kind === "borrar"}
+        onClick={props.onRemove}
+      >
         <IconRemove />
       </IconButton>
-      <IconButton label="Girar la pieza" shortcut="R" onClick={props.onRotate}>
+      <IconButton
+        label={selecting ? "Girar la pieza elegida" : "Girar la pieza"}
+        shortcut="R"
+        onClick={props.onRotate}
+      >
         <IconRotate />
       </IconButton>
-      <IconButton label="Simetría" toggle active={props.symmetry} onClick={props.onSymmetry}>
+      <IconButton
+        label="Simetría"
+        toggle
+        active={props.symmetry}
+        onClick={props.onSymmetry}
+      >
         <IconMirror />
       </IconButton>
-      <IconButton label="Deshacer" shortcut="Ctrl+Z" disabled={!props.canUndo} onClick={props.onUndo}>
+      <Divider vertical />
+      <IconButton
+        label="Deshacer"
+        shortcut="Ctrl+Z"
+        disabled={!props.canUndo}
+        onClick={props.onUndo}
+      >
         <IconUndo />
       </IconButton>
-    </>
+      <IconButton
+        label="Rehacer"
+        shortcut="Ctrl+Shift+Z"
+        disabled={!props.canRedo}
+        onClick={props.onRedo}
+      >
+        <IconRedo />
+      </IconButton>
+    </div>
   );
 }
 
-/** Diseño con la barra cerrada: piezas y herramientas, solo íconos. */
+/** Diseño con la barra cerrada: las piezas, solo íconos. */
 export function BuilderRail(props: BuilderToolsProps) {
   const counts = useCounts(props.design);
   return (
@@ -255,8 +378,6 @@ export function BuilderRail(props: BuilderToolsProps) {
           <PieceIcon tool={p} />
         </IconButton>
       ))}
-      <Divider />
-      <EditActions {...props} />
     </>
   );
 }

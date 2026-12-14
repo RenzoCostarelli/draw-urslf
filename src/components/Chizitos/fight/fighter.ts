@@ -153,6 +153,17 @@ export class Fighter {
   /** Saltito de la presentación (tiempo desde que empezó; 0: no está saltando). */
   private presentT = 0;
 
+  /** Arranca `height` más arriba y cae con gravedad (la prueba al entrar al modo libre). */
+  dropFrom(height: number) {
+    this.extraY = Math.max(0, height);
+    this.extraYVel = 0;
+  }
+
+  /** Está cayendo (después de `dropFrom` o de perder una pata). */
+  get dropping() {
+    return this.extraY > 0;
+  }
+
   constructor(index: 0 | 1, name: string, design: DollDesign, start: MotorStart, controller: FighterController, rng: Rng) {
     this.index = index;
     this.name = name;
@@ -531,7 +542,8 @@ export class Fighter {
     this.cooldown = Math.max(0, this.cooldown - dt);
     this.stun = Math.max(0, this.stun - dt);
 
-    const intent = fighting && !this.celebrating ? this.controller.decide(this, foe, dt) : IDLE;
+    // cayendo desde arriba (la entrada del modo libre) todavía no se maneja
+    const intent = fighting && !this.celebrating && !this.dropping ? this.controller.decide(this, foe, dt) : IDLE;
     if (fighting && intent.attack !== null && !this.active && this.cooldown <= 0 && this.stun <= 0) this.startMove(intent.attack);
     this.advanceMove(dt, foe);
     if (this.celebrating && !this.active) this.celebrate(dt);

@@ -1,4 +1,4 @@
-import { CHIZITO_TYPES, PALITO_TYPES, RENAMED_CHIZITOS, RENAMED_PALITOS } from "../model/catalog";
+import { CHIZITO_TYPES, LEGACY_PALITOS, PALITO_TYPES, RENAMED_CHIZITOS, type PalitoTypeId } from "../model/catalog";
 import type { DollDesign, Part } from "../model/design";
 
 /** Historial de diseños para deshacer y rehacer. */
@@ -39,7 +39,9 @@ export function historyReducer(state: History, action: HistoryAction): History {
   }
 }
 
-const STORAGE_KEY = "chizitos-builder:design:v1";
+/** v2: el palito "corto" de v1 pasó a llamarse "largo" (y hay un corto nuevo). */
+const STORAGE_KEY = "chizitos-builder:design:v2";
+const LEGACY_STORAGE_KEY = "chizitos-builder:design:v1";
 
 /** Nombres para los muñecos nuevos (el usuario los cambia en Diseño). */
 const NAMES = [
@@ -74,16 +76,17 @@ export const displayName = (design: DollDesign) => design.name.trim() || "Sin no
 
 /**
  * Pone al día un diseño guardado con un catálogo anterior: el chizito normal
- * ahora es el fino y el palito largo ya no existe (pasa a corto). Las piezas de
- * un tipo desconocido se descartan.
+ * ahora es el fino y, con la clave vieja, los palitos se renombran con
+ * `palitos` (el corto de entonces es el largo de ahora). Las piezas de un tipo
+ * desconocido se descartan.
  */
-function migrate(design: DollDesign): DollDesign {
+function migrate(design: DollDesign, palitos: Record<string, PalitoTypeId>): DollDesign {
   const parts = design.parts.flatMap((p): Part[] => {
     if (p.kind === "chizito") {
       const type = RENAMED_CHIZITOS[p.type] ?? p.type;
       return type in CHIZITO_TYPES ? [{ ...p, type }] : [];
     }
-    const type = RENAMED_PALITOS[p.type] ?? p.type;
+    const type = palitos[p.type] ?? p.type;
     return type in PALITO_TYPES ? [{ ...p, type }] : [];
   });
   return { ...design, parts };
@@ -92,11 +95,14 @@ function migrate(design: DollDesign): DollDesign {
 /** Diseño guardado en este navegador (o uno vacío si no hay o no se puede leer). */
 export function loadSavedDesign(): DollDesign {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    // si no hay uno con el catálogo actual, el de la clave vieja (migrado)
+    const current = localStorage.getItem(STORAGE_KEY);
+    const raw = current ?? localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return emptyDesign();
     const parsed = JSON.parse(raw) as DollDesign;
     if (parsed?.version !== 1 || !Array.isArray(parsed.parts)) return emptyDesign();
-    return migrate({ ...parsed, name: typeof parsed.name === "string" ? parsed.name : randomName() });
+    const named = { ...parsed, name: typeof parsed.name === "string" ? parsed.name : randomName() };
+    return migrate(named, current ? {} : LEGACY_PALITOS);
   } catch {
     return emptyDesign();
   }
