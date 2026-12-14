@@ -300,11 +300,12 @@ export function BuilderActions({
 }: BuilderToolsProps & { sidebarOpen: boolean }) {
   const selecting = props.tool.kind === "seleccionar";
   return (
-    // Centrada en el espacio que deja la barra lateral: al lado del riel (cerrada)
-    // o del panel (abierta, desktop). En celulares, botones más chicos; si aun
-    // así no entra, se desliza de costado.
+    // Desktop (lg): siempre al centro de la escena, abra o cierre la barra lateral
+    // (con el panel abierto igual le sobra lugar). Celulares y tablets: centrada
+    // en el espacio que deja la barra (al lado del riel o del panel), con botones
+    // más chicos; si aun así no entra, se desliza de costado.
     <div
-      className={`pointer-events-none absolute top-2 right-2 left-[4.25rem] z-10 flex justify-center md:top-3 md:right-3 ${
+      className={`pointer-events-none absolute top-2 right-2 left-[4.25rem] z-10 flex justify-center md:top-3 md:right-3 lg:left-3 ${
         sidebarOpen ? "md:left-[17.5rem]" : "md:left-[4.75rem]"
       }`}
     >

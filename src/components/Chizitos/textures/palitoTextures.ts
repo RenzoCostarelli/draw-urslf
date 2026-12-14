@@ -18,8 +18,9 @@ export interface PalitoTextures {
   roughnessMap: THREE.DataTexture;
 }
 
-// 2026-12-14: un poco más claros y más amarillos (menos naranja), como los de la bolsa
-const BASES = ["#e2b466", "#d9a95b", "#e8bf74", "#d3a253"];
+// 2026-12-14: un poco más claros y más amarillos (menos naranja), como los de la bolsa;
+// después, otro toque apenas más amarillo claro
+const BASES = ["#e6bc6e", "#ddb163", "#ecc77c", "#d7aa5b"];
 const TOAST = new THREE.Color("#ae7835");
 const PALE = new THREE.Color("#f0d69c");
 const CRACK = new THREE.Color("#f2dfae");

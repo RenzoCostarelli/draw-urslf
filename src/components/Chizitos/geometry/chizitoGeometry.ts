@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import type { ChizitoShape } from "../model/catalog";
 import type { Bite } from "../model/design";
-import { clamp, createNoise3, fbm3, lerp, mulberry32, smoothstep } from "../model/rng";
+import { clamp, createNoise3, fbm3, lerp, mulberry32, smoothstep, type Noise3 } from "../model/rng";
 
 /**
  * Geometría procedural de un chizito (cheese puff): una cápsula inflada y lisa,
@@ -12,8 +12,9 @@ import { clamp, createNoise3, fbm3, lerp, mulberry32, smoothstep } from "../mode
  * Parte de una icosfera (sin polos, triángulos parejos) y la lleva a cápsula con
  * el teorema de Arquímedes: en la esfera y en el cilindro el área por unidad de
  * altura es la misma, así que mapear `y` linealmente reparte los vértices sin
- * amontonarlos. Después aplica el perfil, una ondulación muy suave y curva el
- * eje. El detalle fino (el polvo) lo pone el material.
+ * amontonarlos. Después aplica el perfil, una ondulación suave con bultitos de
+ * ~4 mm y arrugas que cruzan la pieza, y curva el eje. El detalle fino (costra
+ * granulada y poros) lo pone el material.
  *
  * Atributos extra para el material de espuma:
  * - `color`: variación de tono de la espuma (lineal).
@@ -22,9 +23,11 @@ import { clamp, createNoise3, fbm3, lerp, mulberry32, smoothstep } from "../mode
 
 // Amarillo pálido de la espuma de maíz: claro, base y más dorado
 // (sRGB; THREE.Color lo pasa a lineal)
-const PALE = new THREE.Color("#fdf3b8");
-const BASE = new THREE.Color("#f7e27c");
-const TOAST = new THREE.Color("#f1cf5c");
+// (2026-12-14: a mitad de camino entre #fdf3b8/#f7e27c/#f1cf5c, que era muy
+// amarillo, y #fdf6cc/#f8e9a2/#f2da86, que era muy pálido)
+export const PALE = new THREE.Color("#fdf5c2");
+export const BASE = new THREE.Color("#f8e68f");
+export const TOAST = new THREE.Color("#f2d571");
 
 /**
  * Largo de arista buscado: ~1.2 mm. La superficie es lisa y los poros los pone
@@ -33,6 +36,18 @@ const TOAST = new THREE.Color("#f1cf5c");
  * suaves.
  */
 const TARGET_EDGE = 0.012;
+
+/**
+ * Burbujas grandes (~4 a 8 mm): cuánto sale la superficie en este punto (en
+ * unidades, ±0.2 mm). |ruido| da bultos redondos con un pliegue entre ellos;
+ * suavizado, el pliegue es blando y no una arista. Más marcadas (±0.35 mm) se
+ * leían como espuma de poliuretano.
+ */
+export function billowAt(noise: Noise3, x: number, y: number, z: number): number {
+  const a = noise(x / 0.075, y / 0.075, z / 0.075);
+  const b = noise(x / 0.038 + 17, y / 0.038, z / 0.038);
+  return 0.004 *((0.5 - Math.sqrt(a * a + 0.01)) * 0.65 + (0.5 - Math.sqrt(b * b + 0.01)) * 0.35);
+}
 
 interface Pinch {
   at: number;
@@ -131,7 +146,11 @@ export function createChizitoGeometry(shape: ChizitoShape, seed: number): THREE.
     const sz = v.z + oz;
     const blob = noise(sx / 0.2, sy / 0.2, sz / 0.2);
     const puff = fbm3(noise, sx / 0.09, sy / 0.09, sz / 0.09, 2);
-    v.addScaledVector(n0, r * (0.035 * blob + shape.lumpiness * puff));
+    // Burbujas grandes (~4 a 8 mm): la espuma se infla desparejo al salir de la
+    // extrusora. |ruido| da bultos redondos con un pliegue angosto entre ellos
+    // (como un pochoclo); de lejos el contorno sigue siendo una cápsula. Las
+    // burbujas de menos de ~2 mm las pone el material.
+    v.addScaledVector(n0, r * (0.035 * blob + shape.lumpiness * puff) + billowAt(noise2, sx, sy, sz));
 
     // Curvar el eje en el plano XY
     if (Math.abs(kappa) > 1e-5) {

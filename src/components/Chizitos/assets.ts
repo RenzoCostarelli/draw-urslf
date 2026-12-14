@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { ChizitoModels } from "./geometry/chizitoModel";
 import { createFoamMaterial } from "./materials/foamMaterial";
 import { LeafLight } from "./materials/leafLight";
 import { LEAF_LIGHT, LEAF_TEXTURE, PLATE_PAPER, WOOD } from "./scene/lighting";
@@ -16,8 +17,11 @@ import { createWoodTextures } from "./textures/woodTextures";
 
 export const PALITO_VARIANTS = 4;
 
-/** Tamaño de un parche de la textura de poros del chizito (10 mm). */
-const FOAM_TILE = 0.1;
+/**
+ * Tamaño de un parche de la textura de espuma del chizito (9 mm). Con 14 mm
+ * el relieve se leía como espuma de poliuretano y no como una fritura fina.
+ */
+const FOAM_TILE = 0.09;
 /** La miga del palito tiene poros un poco más chicos. */
 const CRUMB_TILE = 0.07;
 /**
@@ -29,6 +33,8 @@ export const WOOD_TILE_ACROSS = 6.6;
 export const WOOD_TILE_ALONG = 13.2;
 
 export interface ChizitoAssets {
+  /** Chizitos modelados en Blender (los tipos que no están son procedurales). */
+  models: ChizitoModels;
   leafLight: LeafLight;
   chizito: THREE.MeshPhysicalMaterial;
   crumb: THREE.MeshPhysicalMaterial;
@@ -38,7 +44,7 @@ export interface ChizitoAssets {
   dispose(): void;
 }
 
-function buildAssets(maxAnisotropy: number): ChizitoAssets {
+function buildAssets(maxAnisotropy: number, models: ChizitoModels): ChizitoAssets {
   const coarse = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
   const size = coarse ? 512 : 1024;
   const textures: THREE.Texture[] = [];
@@ -59,7 +65,9 @@ function buildAssets(maxAnisotropy: number): ChizitoAssets {
   const leafLight = new LeafLight(LEAF_LIGHT, leafMap);
 
   // ---------- Espuma: chizito y miga ----------
-  const foam = createFoamTextures(size, 7);
+  // 10 mm en 512 px ya es más de lo que llega a la pantalla (de cerca, ~13 px
+  // por mm): más resolución solo alarga la carga
+  const foam = createFoamTextures(coarse ? 384 : 512, 7);
   keep(foam.normal);
   keep(foam.data);
 
@@ -68,22 +76,30 @@ function buildAssets(maxAnisotropy: number): ChizitoAssets {
   const chizito = createFoamMaterial({
     textures: foam,
     scale: 1 / FOAM_TILE,
-    normalStrength: 1,
+    normalStrength: 1.3,
+    // grietas apenas más oscuras: oscuras se lee como algo macizo
     cavity: 0.25,
     grain: 0.4,
-    oil: 0.15,
-    scatterColor: "#fff0b0",
-    wrap: 0.55,
-    translucency: 0.8,
-    thicknessFalloff: 14,
+    // las manchas aceitosas bajan la rugosidad y llevan casi todo el clearcoat
+    oil: 0.3,
+    scatterColor: "#ffe8a8",
+    // más de 1: la luz que entra por el lado del sol sale también por la sombra
+    ambientTint: new THREE.Color("#fff0cc").multiplyScalar(1.4),
+    // espuma casi toda aire: la luz se mete mucho más allá del terminador
+    wrap: 1,
+    translucency: 1.4,
+    thicknessFalloff: 10,
     roughness: 0.45,
-    specular: 0.7,
-    clearcoat: 0.15,
-    clearcoatRoughness: 0.3,
+    specular: 0.8,
+    // ×0.3 fuera de las manchas de aceite, ×1.5 adentro (más, parece cáscara de limón mojada)
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.32,
     sheen: 0.15,
     sheenColor: "#fff4c0",
     sheenRoughness: 0.6,
-    glint: { scale: 330, density: 0.3, intensity: 3.5, sharpness: 220 },
+    // cristalitos de ~0.22 mm (acompañan la escala de la textura): muchos, con
+    // lóbulo ancho, así destella todo el lado del sol
+    glint: { scale: 460, density: 0.85, intensity: 2.5, sharpness: 90 },
   });
 
   // Miga del palito partido: seca, sin aceite ni destellos
@@ -95,6 +111,7 @@ function buildAssets(maxAnisotropy: number): ChizitoAssets {
     grain: 0.3,
     oil: 0,
     scatterColor: "#ffd2a0",
+    ambientTint: "#fff2dc",
     wrap: 0.4,
     translucency: 0.4,
     thicknessFalloff: 20,
@@ -173,6 +190,8 @@ function buildAssets(maxAnisotropy: number): ChizitoAssets {
   for (const m of materials) leafLight.patch(m);
 
   return {
+    // los modelos no se liberan: son chicos y se cargan una sola vez
+    models,
     leafLight,
     chizito,
     crumb,
@@ -190,10 +209,10 @@ let cache: ChizitoAssets | null = null;
 let users = 0;
 let disposeTimer: number | undefined;
 
-export function acquireChizitoAssets(maxAnisotropy: number): ChizitoAssets {
+export function acquireChizitoAssets(maxAnisotropy: number, models: ChizitoModels): ChizitoAssets {
   users++;
   window.clearTimeout(disposeTimer);
-  if (!cache) cache = buildAssets(maxAnisotropy);
+  if (!cache) cache = buildAssets(maxAnisotropy, models);
   return cache;
 }
 

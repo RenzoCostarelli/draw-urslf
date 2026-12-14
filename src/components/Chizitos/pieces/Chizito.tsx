@@ -2,6 +2,7 @@ import type { ThreeElements } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { biteGeometry, createChizitoGeometry } from "../geometry/chizitoGeometry";
+import { chizitoFromModel } from "../geometry/chizitoModel";
 import { CHIZITO_TYPES, type ChizitoTypeId } from "../model/catalog";
 import type { Bite } from "../model/design";
 import { useChizitoAssets } from "../useChizitoAssets";
@@ -22,8 +23,15 @@ type ChizitoProps = ThreeElements["group"] & {
 
 /** Un chizito del catálogo. El eje largo va en Y local, centrado en el origen. */
 export default function Chizito({ type, seed, bites, material, ghost = false, partId, ...props }: ChizitoProps) {
-  const { chizito } = useChizitoAssets();
-  const base = useMemo(() => createChizitoGeometry(CHIZITO_TYPES[type].shape, seed), [type, seed]);
+  const { chizito, models } = useChizitoAssets();
+  const model = models[type];
+  const base = useMemo(
+    () =>
+      model
+        ? chizitoFromModel(model, CHIZITO_TYPES[type].shape, seed)
+        : createChizitoGeometry(CHIZITO_TYPES[type].shape, seed),
+    [model, type, seed],
+  );
   useEffect(() => () => base.dispose(), [base]);
   // cada mordida nueva parte de la geometría sana (es más barato que regenerarla)
   const geometry = useMemo(() => (bites?.length ? biteGeometry(base, bites, seed) : base), [base, bites, seed]);

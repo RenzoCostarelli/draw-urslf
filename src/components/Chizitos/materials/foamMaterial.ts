@@ -32,6 +32,8 @@ export interface FoamMaterialOptions {
   /** Cuánto bajan la rugosidad las zonas grasosas. */
   oil: number;
   scatterColor: THREE.ColorRepresentation;
+  /** Multiplica la luz ambiente difusa (dispersión de la luz de relleno). */
+  ambientTint: THREE.ColorRepresentation;
   wrap: number;
   translucency: number;
   /** Atenuación de la translucidez con el radio local. */
@@ -102,6 +104,7 @@ const fragmentPars = /* glsl */ `
   uniform float uFoamGrain;
   uniform float uFoamOil;
   uniform vec3 uFoamScatter;
+  uniform vec3 uFoamAmbientTint;
   uniform float uFoamWrap;
   uniform float uFoamTranslucency;
   uniform float uFoamThickness;
@@ -141,7 +144,8 @@ const fragmentFunctions = /* glsl */ `
     // micro-normal al azar, fija al objeto
     vec3 j = foamHash33( cell + 17.0 ) - 0.5;
     vec3 jitter = j.x * vFoamAxisX + j.y * vFoamAxisY + j.z * vFoamAxisZ;
-    vec3 mn = normalize( n + jitter * 0.9 );
+    // ±30° alrededor de la normal: muchas celditas destellan del lado del sol
+    vec3 mn = normalize( n + jitter * 0.6 );
     float glint = pow( max( dot( mn, normalize( lightDir + v ) ), 0.0 ), uFoamGlintSharpness );
     rl.directSpecular += lightColor * glint * uFoamGlintIntensity * foamGlintFade;
   }
@@ -174,15 +178,28 @@ const sampleTriplanar = /* glsl */ `
                 + texture2D( uFoamDataMap, foamUvY ) * foamW.y
                 + texture2D( uFoamDataMap, foamUvZ ) * foamW.z;
   float foamCavity = foamData.r;
-  foamGlintFade = ( 1.0 - smoothstep( 0.5, 1.5, length( fwidth( vFoamPos * uFoamGlintScale ) ) ) )
+  // aceite: zonas grandes de la pieza (atributo) y manchas de la textura
+  float foamOilAmount = clamp( max( vFoamData.y, foamData.a ), 0.0, 1.0 );
+  foamGlintFade = ( 1.0 - smoothstep( 0.6, 2.0, length( fwidth( vFoamPos * uFoamGlintScale ) ) ) )
                 * ( 1.0 - foamCavity );
-  diffuseColor.rgb *= 1.0 - uFoamCavity * 0.6 * foamCavity;
+  // los poros se oscurecen hacia un amarillo más saturado (la luz que rebota
+  // adentro de la espuma se tiñe), no hacia el gris
+  diffuseColor.rgb *= 1.0 - uFoamCavity * foamCavity * vec3( 0.45, 0.6, 0.85 );
   diffuseColor.rgb *= 1.0 + ( foamData.b - 0.5 ) * uFoamGrain;
 `;
 
 const roughness = /* glsl */ `
   #include <roughnessmap_fragment>
-  roughnessFactor = clamp( mix( roughnessFactor, foamData.g, 0.7 ) - vFoamData.y * uFoamOil, 0.2, 1.0 );
+  roughnessFactor = clamp( mix( roughnessFactor, foamData.g, 0.7 ) - foamOilAmount * uFoamOil, 0.2, 1.0 );
+`;
+
+// Película de aceite: el clearcoat se concentra en las manchas aceitosas
+const oilCoat = /* glsl */ `
+  #include <lights_physical_fragment>
+  #ifdef USE_CLEARCOAT
+    material.clearcoat = saturate( material.clearcoat * mix( 0.3, 1.5, foamOilAmount ) );
+    material.clearcoatRoughness = mix( material.clearcoatRoughness, max( material.clearcoatRoughness * 0.55, 0.06 ), foamOilAmount );
+  #endif
 `;
 
 const normalTriplanar = /* glsl */ `
@@ -203,7 +220,9 @@ const normalTriplanar = /* glsl */ `
 const occlusion = /* glsl */ `
   #include <aomap_fragment>
   float foamOcclusion = 1.0 - uFoamCavity * foamCavity;
-  reflectedLight.indirectDiffuse *= foamOcclusion;
+  // la luz ambiente que entra en la espuma sale teñida de su color: las sombras
+  // quedan cálidas y no tiran a lima con el relleno frío o la luz entre hojas
+  reflectedLight.indirectDiffuse *= foamOcclusion * uFoamAmbientTint;
   reflectedLight.indirectSpecular *= mix( 1.0, foamOcclusion, 0.7 );
 `;
 
@@ -235,6 +254,7 @@ export function createFoamMaterial(o: FoamMaterialOptions) {
     uFoamGrain: { value: o.grain },
     uFoamOil: { value: o.oil },
     uFoamScatter: { value: new THREE.Color(o.scatterColor) },
+    uFoamAmbientTint: { value: new THREE.Color(o.ambientTint) },
     uFoamWrap: { value: o.wrap },
     uFoamTranslucency: { value: o.translucency },
     uFoamThickness: { value: o.thicknessFalloff },
@@ -260,6 +280,7 @@ export function createFoamMaterial(o: FoamMaterialOptions) {
     fs = patchText(fs, "#include <roughnessmap_fragment>", roughness, "foam roughness");
     fs = patchText(fs, "#include <normal_fragment_maps>", normalTriplanar, "foam normal");
     fs = patchText(fs, "#include <aomap_fragment>", occlusion, "foam ao");
+    fs = patchText(fs, "#include <lights_physical_fragment>", oilCoat, "foam oil coat");
 
     // Dispersión: solo en el loop de luces direccionales
     fs = expandInclude(fs, "lights_fragment_begin");

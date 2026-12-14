@@ -176,6 +176,8 @@ export class FightSim {
         ];
     for (const f of this.fighters) this.hookStrike(f);
     if (sparring) {
+      // el muñeco de práctica no se mueve solo: solo cuando le pegan
+      this.fighters[1].motor.idleMotion = false;
       this.followCamera = false;
       // el primer golpe sale enseguida
       this.fighters[0].cooldown = 0;
@@ -198,6 +200,7 @@ export class FightSim {
     }
     const dummy = new Fighter(1, this.setup.names[1], this.setup.designs[1], SPARRING_DUMMY, STILL, this.rng);
     this.hookStrike(dummy);
+    dummy.motor.idleMotion = false;
     dummy.dropFrom(0.2);
     this.fighters[1] = dummy;
     this.slotsDirty = true;

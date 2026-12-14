@@ -1,6 +1,7 @@
 import { useThree } from "@react-three/fiber";
 import { createContext, useContext, useEffect, useState } from "react";
 import { acquireChizitoAssets, releaseChizitoAssets, type ChizitoAssets } from "./assets";
+import { loadChizitoModels } from "./geometry/chizitoModel";
 
 export const ChizitoAssetsContext = createContext<ChizitoAssets | null>(null);
 
@@ -12,9 +13,9 @@ export function useChizitoAssets(): ChizitoAssets {
 }
 
 /**
- * Genera (o toma del cache) las texturas y materiales. Espera dos frames antes
- * de arrancar para que el loader llegue a pintarse: la generación bloquea el
- * hilo principal unos cientos de ms.
+ * Carga los modelos de Blender y genera (o toma del cache) las texturas y
+ * materiales. Espera dos frames antes de generar para que el loader llegue a
+ * pintarse: la generación bloquea el hilo principal unos cientos de ms.
  */
 export function useLoadChizitoAssets(): ChizitoAssets | null {
   const gl = useThree((s) => s.gl);
@@ -23,12 +24,16 @@ export function useLoadChizitoAssets(): ChizitoAssets | null {
   useEffect(() => {
     let cancelled = false;
     let acquired = false;
+    let raf1 = 0;
     let raf2 = 0;
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        if (cancelled) return;
-        acquired = true;
-        setAssets(acquireChizitoAssets(gl.capabilities.getMaxAnisotropy()));
+    loadChizitoModels().then((models) => {
+      if (cancelled) return;
+      raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          if (cancelled) return;
+          acquired = true;
+          setAssets(acquireChizitoAssets(gl.capabilities.getMaxAnisotropy(), models));
+        });
       });
     });
     return () => {

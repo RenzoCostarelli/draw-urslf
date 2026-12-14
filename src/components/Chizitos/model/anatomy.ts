@@ -35,6 +35,18 @@ const GROUND_TOLERANCE = 0.03;
  * abiertas, más arriba queda la punta.
  */
 const LEG_GROUND_TOLERANCE = 0.06;
+/**
+ * Un palito que baja y termina bien por debajo de la panza (el chizito más
+ * bajo) es una pierna aunque no llegue al piso: con tres o más patas abiertas,
+ * puestas a mano, casi nunca quedan todas a la misma altura, y el motor lleva
+ * cada pie al piso inclinando el cuerpo. Un brazo que cuelga del costado
+ * termina a la altura de la panza o más arriba. Fracción de la altura de la panza.
+ */
+const LEG_REACH_CLEARANCE = 0.75;
+/** Cuánto tiene que bajar (componente vertical de la dirección) para eso. */
+const LEG_REACH_DOWN = -0.3;
+/** Lado de un miembro: más allá de esto del centro de masa (en X). */
+const SIDE_MARGIN = 0.02;
 
 export type LimbRole = "pierna" | "brazo" | "antena" | "cola";
 export type BoneRole = "cuello" | "columna";
@@ -300,6 +312,34 @@ function analyzeStructure(design: DollDesign): Omit<Anatomy, "stats"> {
   if (!Number.isFinite(groundY)) groundY = 0;
   if (!Number.isFinite(topY)) topY = groundY;
 
+  // ---------- Masa ----------
+  let mass = 0;
+  const com = new THREE.Vector3();
+  for (const [id, c] of chizitos) {
+    if (!inBody(id)) continue;
+    mass += c.mass;
+    com.addScaledVector(c.center, c.mass);
+  }
+  for (const p of bodyPalitos) {
+    mass += p.mass;
+    com.addScaledVector(p.center, p.mass);
+  }
+  if (mass > 0) com.divideScalar(mass);
+
+  // ---------- Reposo ----------
+  const rest = settle(
+    [...chizitos.entries()].filter(([id]) => inBody(id)).map(([, c]) => c.capsule),
+    bodyPalitos.flatMap((p) => p.axis),
+    com,
+  );
+  /** Altura sobre el piso con el muñeco asentado. */
+  const restY = (p: THREE.Vector3) => rest.up.dot(p.clone().sub(com)) - rest.ground;
+  const restLowest = (c: ChizitoInfo) => Math.min(restY(c.capsule.a), restY(c.capsule.b)) - c.capsule.radius;
+  /** Altura de la panza (el chizito más bajo) sobre el piso, asentado. */
+  let belly = Infinity;
+  for (const [id, c] of chizitos) if (inBody(id)) belly = Math.min(belly, restLowest(c));
+  const legSlack = Math.max(LEG_GROUND_TOLERANCE, Number.isFinite(belly) ? LEG_REACH_CLEARANCE * belly : 0);
+
   // ---------- Cabeza ----------
   const torsoInfo = torso ? chizitos.get(torso)! : null;
   let head: string | null = null;
@@ -325,7 +365,6 @@ function analyzeStructure(design: DollDesign): Omit<Anatomy, "stats"> {
   // ---------- Miembros y huesos ----------
   const limbs: Limb[] = [];
   const bones: Bone[] = [];
-  const lowestOfPoint = (p: THREE.Vector3) => p.y;
 
   const makeLimb = (
     p: PalitoInfo,
@@ -346,11 +385,12 @@ function analyzeStructure(design: DollDesign): Omit<Anatomy, "stats"> {
     const tipInfo = tipChizito ? chizitos.get(tipChizito)! : null;
     const visible = tipInfo ? Math.max(reach - tipInfo.capsule.radius, 0) : reach;
     const stickMass = p.mass * Math.min(visible / p.length, 1);
-    const tipLowest = tipInfo ? tipInfo.lowest : lowestOfPoint(tip);
-    const lift = tipLowest - groundY;
-    const grounded = lift < GROUND_TOLERANCE || (!tipInfo && dir.y < -0.5 && lift < LEG_GROUND_TOLERANCE);
+    // apoyo: con el muñeco asentado (ver `settle`)
+    const lift = tipInfo ? restLowest(tipInfo) : restY(tip);
+    const down = dir.dot(rest.up);
+    const grounded = lift < GROUND_TOLERANCE || (!tipInfo && down < LEG_REACH_DOWN && lift < legSlack);
     let role: LimbRole;
-    if (grounded && dir.y < -0.2) role = "pierna";
+    if (grounded && down < -0.2) role = "pierna";
     else if (dir.y > 0.6) role = "antena";
     else if (dir.dot(FRONT) < -0.6) role = "cola";
     else role = "brazo";
@@ -412,20 +452,6 @@ function analyzeStructure(design: DollDesign): Omit<Anatomy, "stats"> {
       makeLimb(p, ":1", run.chizito, run.last, last, p.axis[last].clone(), null);
     }
   }
-
-  // ---------- Masa ----------
-  let mass = 0;
-  const com = new THREE.Vector3();
-  for (const [id, c] of chizitos) {
-    if (!inBody(id)) continue;
-    mass += c.mass;
-    com.addScaledVector(c.center, c.mass);
-  }
-  for (const p of bodyPalitos) {
-    mass += p.mass;
-    com.addScaledVector(p.center, p.mass);
-  }
-  if (mass > 0) com.divideScalar(mass);
 
   // ---------- Apoyos ----------
   const contacts: THREE.Vector3[] = [];
@@ -570,10 +596,25 @@ function analyzeStructure(design: DollDesign): Omit<Anatomy, "stats"> {
       windup: windupOf(h.mass * neck * neck),
     });
   }
-  // con dos patas también: patea apoyado un instante en la otra (como una persona)
+  // con dos patas también: patea apoyado un instante en la otra (como una persona).
+  // Una patada por lado (izquierda, derecha, medio), con la pata de más adelante
+  // de ese lado: con muchas patas no se llena la lista de patadas iguales
   if (feet.length >= 2) {
-    const leg = [...feet].sort((a, b) => b.length - a.length)[0];
-    attacks.push({ kind: "patada", limb: leg.id, power: leg.mass * leg.length * 0.9, reach: horizontalReach(leg.tip), windup: windupOf(leg.inertia) });
+    const sideOf = (l: Limb) => {
+      const x = l.anchor[0] - com.x;
+      return x > SIDE_MARGIN ? 1 : x < -SIDE_MARGIN ? -1 : 0;
+    };
+    const kickers = new Map<number, Limb>();
+    // solo las del torso: las otras no las maneja la marcha (ver buildRig)
+    for (const leg of feet.filter((l) => l.root === torso)) {
+      const side = sideOf(leg);
+      const best = kickers.get(side);
+      const ahead = best ? leg.tip[2] - best.tip[2] : Infinity;
+      if (!best || ahead > 0.01 || (ahead > -0.01 && leg.length > best.length)) kickers.set(side, leg);
+    }
+    for (const leg of kickers.values()) {
+      attacks.push({ kind: "patada", limb: leg.id, power: leg.mass * leg.length * 0.9, reach: horizontalReach(leg.tip), windup: windupOf(leg.inertia) });
+    }
   }
   if (attacks.length === 0 && torsoInfo) {
     attacks.push({ kind: "embestida", limb: null, power: mass * torsoInfo.capsule.radius * 0.5, reach: torsoInfo.capsule.radius * 1.5, windup: 0.5 });
@@ -631,6 +672,83 @@ export function analyze(design: DollDesign): Anatomy {
       golpe: rel(raw.power, reference.power),
     },
   };
+}
+
+// ---------- Reposo ----------
+
+/** Lo más que se inclina un muñeco al asentarse sobre sus patas. */
+const MAX_SETTLE_TILT = Math.tan(THREE.MathUtils.degToRad(25));
+const SETTLE_STEPS = [0.035, 0.009, 0.002];
+const SETTLE_DIRS = [
+  [1, 0], [-1, 0], [0, 1], [0, -1],
+  [1, 1], [1, -1], [-1, 1], [-1, -1],
+];
+
+/**
+ * Cómo queda apoyado el muñeco. Armado a mano, las patas casi nunca terminan a
+ * la misma altura (sobre todo con tres o más, abiertas): apoyado en la mesa no
+ * se queda como se lo armó, se inclina hasta descansar en ellas. Se lo gira
+ * alrededor del centro de masa bajando el centro de masa respecto de lo más
+ * bajo (lo que hace la gravedad), y la pose se usa solo si queda estable (el
+ * centro de masa sobre los apoyos) sin inclinarse demasiado; si no, se cae
+ * igual o se mantiene activamente (un bípedo) y vale la pose armada.
+ *
+ * `up`: la dirección del diseño que queda vertical. `ground`: la altura del
+ * piso sobre el centro de masa, medida sobre `up` (negativa).
+ */
+function settle(capsules: Capsule[], points: THREE.Vector3[], com: THREE.Vector3) {
+  const offsets = points.map((p) => p.clone().sub(com));
+  const ends = capsules.map((c) => ({ a: c.a.clone().sub(com), b: c.b.clone().sub(com), radius: c.radius }));
+  const up = new THREE.Vector3();
+  const lowest = (x: number, z: number) => {
+    up.set(x, 1, z).normalize();
+    let min = Infinity;
+    for (const o of offsets) min = Math.min(min, up.dot(o));
+    for (const e of ends) min = Math.min(min, Math.min(up.dot(e.a), up.dot(e.b)) - e.radius);
+    return min;
+  };
+  const identity = { up: new THREE.Vector3(0, 1, 0), ground: lowest(0, 0) };
+  if (!Number.isFinite(identity.ground)) return { up: identity.up, ground: 0 };
+
+  // bajar el centro de masa = subir lo más bajo (medido desde el centro de masa)
+  let x = 0;
+  let z = 0;
+  let best = identity.ground;
+  for (const step of SETTLE_STEPS) {
+    for (let guard = 0; guard < 64; guard++) {
+      let next: [number, number] | null = null;
+      for (const [dx, dz] of SETTLE_DIRS) {
+        const nx = x + dx * step;
+        const nz = z + dz * step;
+        if (Math.hypot(nx, nz) > MAX_SETTLE_TILT) continue;
+        const g = lowest(nx, nz);
+        if (g > best + 1e-7) {
+          best = g;
+          next = [nx, nz];
+        }
+      }
+      if (!next) break;
+      [x, z] = next;
+    }
+  }
+  if (x === 0 && z === 0) return identity;
+
+  // ¿queda estable? Apoyos proyectados en el plano del piso (el centro de masa es el origen)
+  up.set(x, 1, z).normalize();
+  const e1 = new THREE.Vector3(1, 0, 0).addScaledVector(up, -up.x).normalize();
+  const e2 = new THREE.Vector3().crossVectors(up, e1);
+  const contacts: THREE.Vector3[] = [];
+  const touch = (o: THREE.Vector3) => {
+    const p = new THREE.Vector3(e1.dot(o), 0, e2.dot(o));
+    if (!contacts.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 0.01)) contacts.push(p);
+  };
+  for (const o of offsets) if (up.dot(o) - best < GROUND_TOLERANCE) touch(o);
+  for (const e of ends) {
+    for (const o of [e.a, e.b]) if (up.dot(o) - e.radius - best < GROUND_TOLERANCE) touch(o);
+  }
+  const hull = convexHull(contacts);
+  if (hull.length < 3 || signedDistanceInside(new THREE.Vector3(), hull) < 0.005) return identity;
+  return { up: up.clone(), ground: best };
 }
 
 // ---------- Geometría 2D sobre el piso (XZ) ----------

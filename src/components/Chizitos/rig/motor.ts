@@ -134,6 +134,12 @@ export class DollMotor {
   readonly action: MotorAction = { lean: 0, spin: 0, airborne: false, lift: 0 };
   /** Pata que maneja otro (la patada): no da pasos ni sostiene el cuerpo. */
   heldLeg: number | null = null;
+  /**
+   * Movimiento de reposo: el saltito y el balanceo en una pata, el meneo del
+   * gusano y la "vida" de los resortes. El muñeco de práctica lo apaga: se
+   * queda quieto y solo se mueve cuando le pegan.
+   */
+  idleMotion = true;
 
   private tiltX = 0;
   private tiltZ = 0;
@@ -233,6 +239,7 @@ export class DollMotor {
    * o se desmigajó algo) y no tiene que notarse un salto.
    */
   inheritMotion(other: DollMotor) {
+    this.idleMotion = other.idleMotion;
     this.push.copy(other.push);
     this.knockPhi.copy(other.knockPhi);
     this.knockOmega.copy(other.knockOmega);
@@ -478,7 +485,6 @@ export class DollMotor {
         this.tiltZ += (THREE.MathUtils.clamp(sol[2], -MAX_TILT, MAX_TILT) - this.tiltZ) * k;
       }
     }
-    this.bodyY += 0.003 * Math.sin(this.time * 1.7) * (moving ? 0 : 1); // respiración
 
     this.applyPose(this.yaw);
 
@@ -517,7 +523,7 @@ export class DollMotor {
     if (!hop.active) {
       hop.cooldown -= dt;
       hop.idle += dt;
-      if ((moving && hop.cooldown <= 0) || (!moving && hop.idle > 2.6)) {
+      if ((moving && hop.cooldown <= 0) || (!moving && this.idleMotion && hop.idle > 2.6)) {
         hop.active = true;
         hop.t = 0;
         hop.duration = 0.36 * Math.sqrt(leg.length / 0.42);
@@ -529,8 +535,9 @@ export class DollMotor {
         hop.idle = 0;
       } else {
         // apoyado: péndulo invertido sobre el pie
-        this.tiltZ = 0.05 * Math.sin(this.time * 2.3);
-        this.tiltX = 0.035 * Math.sin(this.time * 1.7 + 1) - 0.1 * (this.speed / this.maxSpeed);
+        const sway = this.idleMotion ? 1 : 0;
+        this.tiltZ = sway * 0.05 * Math.sin(this.time * 2.3);
+        this.tiltX = sway * 0.035 * Math.sin(this.time * 1.7 + 1) - 0.1 * (this.speed / this.maxSpeed);
         this.applyPose(this.yaw);
         // el pie no se mueve: el cuerpo se acomoda alrededor
         const footWorld = this.toWorld(leg.restTip, new THREE.Vector3());
@@ -576,7 +583,7 @@ export class DollMotor {
     const pz = this.position.z;
     this.position.addScaledVector(forward, this.speed * surge * 1.7 * dt);
     this.keepOnPlate(px, pz);
-    const wiggle = 0.14 * Math.sin(phase + 1.2) * effort + 0.02 * Math.sin(this.time * 0.8);
+    const wiggle = 0.14 * Math.sin(phase + 1.2) * effort + (this.idleMotion ? 0.02 * Math.sin(this.time * 0.8) : 0);
     this.bodyY = 0.004 * surge * effort;
     this.tiltX = -0.03 * surge * Math.sign(this.speed) * effort;
     this.tiltZ = 0;
@@ -598,8 +605,10 @@ export class DollMotor {
         const aLocal = tmpV.copy(this.accel).applyQuaternion(tmpQ.copy(parentQ).invert());
         const torque = new THREE.Vector3().crossVectors(seg.restDir, aLocal.negate()).multiplyScalar((spring.gain * 0.6) / Math.max(seg.reach, 0.1));
         // un poco de vida cuando está quieto
-        torque.x += 0.35 * Math.sin(this.time * 1.3 + spring.seed);
-        torque.z += 0.35 * Math.cos(this.time * 1.1 + spring.seed);
+        if (this.idleMotion) {
+          torque.x += 0.35 * Math.sin(this.time * 1.3 + spring.seed);
+          torque.z += 0.35 * Math.cos(this.time * 1.1 + spring.seed);
+        }
         spring.omega.addScaledVector(spring.phi, -spring.k * dt).addScaledVector(spring.omega, -spring.c * dt).addScaledVector(torque, dt);
         spring.phi.addScaledVector(spring.omega, dt);
         if (spring.phi.length() > 0.6) spring.phi.setLength(0.6);
