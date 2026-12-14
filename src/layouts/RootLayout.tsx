@@ -1,4 +1,5 @@
 import { Outlet } from "react-router-dom";
+import { Analytics } from "@vercel/analytics/react";
 import Navbar from "../components/Navbar";
 
 export default function RootLayout() {
@@ -15,6 +16,8 @@ export default function RootLayout() {
       <main id="main-content" className=" bg-neutral-950 text-neutral-500">
         <Outlet />
       </main>
+
+      <Analytics />
     </div>
   );
 }
